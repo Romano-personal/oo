@@ -1,4 +1,4 @@
-const CACHE_NAME = 'inf-ttt-pwa-v4';
+const CACHE_NAME = 'inf-ttt-pwa-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const CORE_ASSETS = [
   './cloud.js',
   './app.js',
   './manifest.json',
-  './icon.svg'
+  './icon.png'
 ];
 
 self.addEventListener('install', (event) => {
