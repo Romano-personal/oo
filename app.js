@@ -1,19 +1,113 @@
 /* =================================================================
-   主程式：無商店純粹競技版（全免費外觀、6 秒快棋、記憶盲棋、局內氣泡、重播與分享圖卡）
+   主程式 v4：PWA 安裝、自訂大頭照與頭像框、10款炫酷棋子、融合極光棋盤、百名排行
    ================================================================= */
 import {
-  SKINS, EFFECTS, THEMES,
-  getSkin, renderPieceSVG, renderEffectIcon, getRankInfo
+  SKINS, EFFECTS, THEMES, FRAMES,
+  getSkin, renderPieceSVG, renderEffectIcon, renderThemePreview, getRankInfo
 } from './catalog.js';
 import { Cloud } from './cloud.js';
 
-const MODE_STORAGE_KEY = 'inf_ttt_color_mode_v3';
-const STREAK_KEY = 'inf_ttt_streak_v3';
+const MODE_STORAGE_KEY = 'inf_ttt_color_mode_v4';
+const STREAK_KEY = 'inf_ttt_streak_v4';
 const BLITZ_MS = 6000;
 const BLIND_DELAY_MS = 1100;
 
 /* =================================================================
-   1. 淺深色切換、震動與連勝工具
+   1. PWA 註冊、Android 一鍵安裝與 iPhone 高解析圖示動態生成
+   ================================================================= */
+const PWA = (() => {
+  let deferredPrompt = null;
+  const installBtn = document.getElementById('btn-install-pwa');
+
+  function isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  }
+
+  // 為 iPhone「加入主畫面」動態生成 180x180 PNG 圖示（iOS Safari 不吃 SVG apple-touch-icon）
+  function generateAppleTouchIcon() {
+    try {
+      const c = document.createElement('canvas');
+      c.width = 180;
+      c.height = 180;
+      const ctx = c.getContext('2d');
+
+      const bg = ctx.createLinearGradient(0, 0, 180, 180);
+      bg.addColorStop(0, '#0f172a');
+      bg.addColorStop(1, '#1e293b');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 180, 180);
+
+      // X
+      const gx = ctx.createLinearGradient(38, 38, 84, 84);
+      gx.addColorStop(0, '#38bdf8');
+      gx.addColorStop(1, '#2563eb');
+      ctx.strokeStyle = gx;
+      ctx.lineWidth = 13;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(42, 42); ctx.lineTo(82, 82);
+      ctx.moveTo(82, 42); ctx.lineTo(42, 82);
+      ctx.stroke();
+
+      // O
+      const go = ctx.createLinearGradient(92, 92, 142, 142);
+      go.addColorStop(0, '#fb7185');
+      go.addColorStop(1, '#e11d48');
+      ctx.strokeStyle = go;
+      ctx.lineWidth = 13;
+      ctx.beginPath();
+      ctx.arc(118, 118, 23, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 點綴光點
+      ctx.fillStyle = 'rgba(255,255,255,0.26)';
+      ctx.beginPath(); ctx.arc(118, 62, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(62, 118, 5.5, 0, Math.PI * 2); ctx.fill();
+
+      const link = document.getElementById('apple-touch-icon-link');
+      if (link) link.href = c.toDataURL('image/png');
+    } catch (_) {}
+  }
+
+  function init() {
+    generateAppleTouchIcon();
+    if (isStandalone() && installBtn) installBtn.style.display = 'none';
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (installBtn) installBtn.style.display = 'flex';
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredPrompt = null;
+      if (installBtn) installBtn.style.display = 'none';
+      UI.toast('已安裝至手機主畫面！');
+    });
+  }
+
+  async function triggerInstall() {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      if (outcome === 'accepted') UI.toast('正在加入主畫面...');
+      return;
+    }
+    UI.openModal('modal-pwa');
+  }
+
+  return { init, triggerInstall };
+})();
+
+/* =================================================================
+   2. 淺深色切換、頭像壓縮安全渲染與輔助工具
    ================================================================= */
 const ThemeMode = (() => {
   const sunSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
@@ -45,14 +139,74 @@ function vibrate(pattern) {
 function getStreak() { return Math.max(0, Number(localStorage.getItem(STREAK_KEY) || 0)); }
 function setStreak(n) { try { localStorage.setItem(STREAK_KEY, String(Math.max(0, n))); } catch (_) {} }
 
+function isSafeAvatar(url) {
+  if (!url || typeof url !== 'string') return false;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return true;
+  if (/^https:\/\/[^\s"'<>]+$/.test(url)) return true;
+  return false;
+}
+
+function safeFrameClass(frameId) {
+  const valid = FRAMES.some(f => f.id === frameId) ? frameId : 'none';
+  return `frame-${valid}`;
+}
+
+function applyAvatarDOM(wrapEl, innerEl, { avatar, frame, name }, sizeClass = '') {
+  if (!wrapEl || !innerEl) return;
+  wrapEl.className = `avatar-frame ${sizeClass} ${safeFrameClass(frame)}`.trim();
+  innerEl.innerHTML = '';
+  if (isSafeAvatar(avatar)) {
+    const img = document.createElement('img');
+    img.src = avatar;
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { innerEl.textContent = (name || 'P').trim().charAt(0).toUpperCase(); };
+    innerEl.appendChild(img);
+  } else {
+    innerEl.textContent = (name || 'P').trim().charAt(0).toUpperCase();
+  }
+}
+
+/** 將使用者上傳的照片自動裁切置中壓縮成 128x128 JPEG（約 5~10KB） */
+function compressAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) {
+      reject(new Error('請選擇圖片檔案'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('圖片讀取失敗'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('圖片格式不支援'));
+      img.onload = () => {
+        const size = 128;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(c.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function resolvePieceColor(player, skinId) {
   const skin = getSkin(skinId);
-  if (skin.id === 'zen' && player === 'X') return ThemeMode.isDark() ? '#f8fafc' : '#1e293b';
+  if ((skin.id === 'zen' || skin.id === 'shuriken') && player === 'X') {
+    return ThemeMode.isDark() ? '#f8fafc' : '#1e293b';
+  }
   return player === 'X' ? skin.xColor : skin.oColor;
 }
 
 /* =================================================================
-   2. 清脆 Web Audio 合成音效（落子、死鬥升調、消散、倒數滴答、阻擋、勝利）
+   3. 清脆 Web Audio 合成音效引擎
    ================================================================= */
 const SoundFX = (() => {
   const onSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/></svg>`;
@@ -198,7 +352,7 @@ const SoundFX = (() => {
 })();
 
 /* =================================================================
-   3. 按需渲染 Canvas 粒子引擎（6 種特效，含幾何紙花）
+   4. 按需渲染 Canvas 粒子引擎（6 種特效）
    ================================================================= */
 const Particles = (() => {
   const canvas = document.getElementById('particle-canvas');
@@ -366,7 +520,7 @@ const Particles = (() => {
 })();
 
 /* =================================================================
-   4. 核心狀態與對稱型消失 Minimax AI
+   5. 核心遊戲狀態 & 對稱型消失 Minimax AI
    ================================================================= */
 const WIN_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -401,8 +555,8 @@ const Game = {
   lastWinReason: '',
   lastEloDelta: 0,
   players: {
-    X: { name: '玩家 X', elo: 1000, skin: 'classic', fx: 'spark' },
-    O: { name: '玩家 O', elo: 1000, skin: 'classic', fx: 'spark' }
+    X: { name: '玩家 X', elo: 1000, skin: 'classic', fx: 'confetti', avatar: '', frame: 'none' },
+    O: { name: '玩家 O', elo: 1000, skin: 'classic', fx: 'confetti', avatar: '', frame: 'none' }
   }
 };
 
@@ -422,10 +576,7 @@ const AI = (() => {
     for (let i = 0; i < 9; i++) if (!occ.has(i)) res.push(i);
     return res;
   }
-
-  function apply(q, idx) {
-    return q.length === 3 ? [q[1], q[2], idx] : [...q, idx];
-  }
+  function apply(q, idx) { return q.length === 3 ? [q[1], q[2], idx] : [...q, idx]; }
 
   function evaluate(aiQ, huQ, isAiTurn) {
     let score = 0;
@@ -502,7 +653,7 @@ const AI = (() => {
 })();
 
 /* =================================================================
-   5. 6 秒快棋倒數控制器（最後 2 秒滴答警示 + 網路寬限防卡死）
+   6. 6 秒快棋倒數控制器
    ================================================================= */
 const TurnTimer = (() => {
   const wrap = document.getElementById('timer-wrap');
@@ -551,7 +702,6 @@ const TurnTimer = (() => {
       txt.classList.toggle('urgent', urgent);
       boardEl.classList.toggle('urgent', urgent);
 
-      // 最後 2 秒每秒清脆滴答一聲
       const secCeil = Math.ceil(remain / 1000);
       if (urgent && secCeil > 0 && secCeil < lastTickSec) {
         lastTickSec = secCeil;
@@ -559,7 +709,6 @@ const TurnTimer = (() => {
       }
 
       if (Game.mode === 'online' && Game.turn !== Game.myRole) {
-        // 等待對手時預留 2.5 秒網路寬限，避免對手切背景卡死
         if (diff <= -2500) {
           stop();
           finishRound(Game.myRole, null, '對手超時判負');
@@ -590,7 +739,7 @@ function handleTurnTimeout() {
 }
 
 /* =================================================================
-   6. PeerJS P2P 連線 + 零等待公開快速排位
+   7. PeerJS P2P 連線 + 公開快速排位（同步頭像照片與動態頭像框）
    ================================================================= */
 const Net = (() => {
   const PREFIX_ROOM = 'inf-ttt-v2-';
@@ -617,7 +766,15 @@ const Net = (() => {
 
   function myHandshakeInfo() {
     const p = Cloud.getProfile();
-    return { name: p.name, elo: p.elo, skin: p.equippedSkin, fx: p.equippedFx };
+    const safeAv = isSafeAvatar(p.avatar) && p.avatar.length <= 45000 ? p.avatar : '';
+    return {
+      name: p.name,
+      elo: p.elo,
+      skin: p.equippedSkin,
+      fx: p.equippedFx,
+      avatar: safeAv,
+      frame: p.equippedFrame || 'none'
+    };
   }
 
   function genCode() {
@@ -706,7 +863,7 @@ const Net = (() => {
         break;
       case 'HELLO': {
         if (!isHost) break;
-        const opp = data.profile || { name: '對手', elo: 1000, skin: 'classic', fx: 'spark' };
+        const opp = data.profile || { name: '對手', elo: 1000, skin: 'classic', fx: 'confetti', avatar: '', frame: 'none' };
         const me = myHandshakeInfo();
         const useBlitz = data.qm ? true : document.getElementById('toggle-online-blitz').checked;
         const useBlind = data.qm ? false : document.getElementById('toggle-online-blind').checked;
@@ -898,11 +1055,12 @@ const Net = (() => {
     const botElo = Math.max(720, Math.min(2200, p.elo + Math.round((Math.random() - 0.5) * 150)));
     const botSkin = SKINS[Math.floor(Math.random() * SKINS.length)].id;
     const botFx = EFFECTS[Math.floor(Math.random() * EFFECTS.length)].id;
+    const botFrame = FRAMES[Math.floor(Math.random() * FRAMES.length)].id;
 
     const myRole = Math.random() < 0.5 ? 'X' : 'O';
     const oppRole = myRole === 'X' ? 'O' : 'X';
     Game.players[myRole] = myHandshakeInfo();
-    Game.players[oppRole] = { name: botName, elo: botElo, skin: botSkin, fx: botFx };
+    Game.players[oppRole] = { name: botName, elo: botElo, skin: botSkin, fx: botFx, avatar: '', frame: botFrame };
 
     UI.closeModal('modal-quickmatch');
     startGame('quickbot', myRole, true, false);
@@ -918,7 +1076,7 @@ const Net = (() => {
 })();
 
 /* =================================================================
-   7. UI 渲染、免費外觀工作室與排行榜
+   8. UI 渲染、4 分頁免費外觀工作室、無限分頁排行榜
    ================================================================= */
 const UI = (() => {
   const boardEl = document.getElementById('board');
@@ -963,7 +1121,7 @@ const UI = (() => {
   function flashBlockedCell(index) {
     const cell = boardEl.children[index];
     cell.classList.remove('blocked-shake');
-    void cell.offsetWidth; // 強制重播抖動動畫
+    void cell.offsetWidth;
     cell.classList.add('blocked-shake');
     setTimeout(() => cell.classList.remove('blocked-shake'), 300);
   }
@@ -1062,9 +1220,11 @@ const UI = (() => {
     const rank = getRankInfo(p.elo);
     const streak = getStreak();
 
-    const avatarEl = document.getElementById('hud-avatar');
-    avatarEl.textContent = (p.name || 'P').trim().charAt(0).toUpperCase();
-    avatarEl.classList.toggle('hot', streak >= 2);
+    applyAvatarDOM(
+      document.getElementById('hud-avatar-wrap'),
+      document.getElementById('hud-avatar'),
+      { avatar: p.avatar, frame: p.equippedFrame, name: p.name }
+    );
 
     document.getElementById('hud-name').textContent = p.name;
     const rankEl = document.getElementById('hud-rank');
@@ -1080,7 +1240,6 @@ const UI = (() => {
     badge.textContent = user ? '雲端' : '本地';
     badge.classList.toggle('online', Boolean(user));
 
-    // 同步大廳即時造型預覽方塊
     document.getElementById('preview-x').innerHTML = renderPieceSVG('X', p.equippedSkin);
     document.getElementById('preview-o').innerHTML = renderPieceSVG('O', p.equippedSkin);
 
@@ -1088,20 +1247,34 @@ const UI = (() => {
     if (document.getElementById('modal-account').classList.contains('open')) renderAccountModal();
   }
 
+  function renderAvatarHTML(avatar, frame, name, sizeClass = 'avatar-sm') {
+    const inner = isSafeAvatar(avatar)
+      ? `<img src="${avatar}" alt="" referrerpolicy="no-referrer" />`
+      : escapeHTML((name || 'P').trim().charAt(0).toUpperCase());
+    return `<div class="avatar-frame ${sizeClass} ${safeFrameClass(frame)}"><div class="avatar-inner">${inner}</div></div>`;
+  }
+
   function renderStyleModal(tab = activeStyleTab) {
     activeStyleTab = tab;
     document.querySelectorAll('.style-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
     const grid = document.getElementById('style-grid');
     const p = Cloud.getProfile();
-    const list = tab === 'skins' ? SKINS : (tab === 'effects' ? EFFECTS : THEMES);
-    const eqKey = tab === 'skins' ? 'equippedSkin' : (tab === 'effects' ? 'equippedFx' : 'equippedTheme');
+
+    const map = {
+      skins:   { list: SKINS,   eqKey: 'equippedSkin' },
+      effects: { list: EFFECTS, eqKey: 'equippedFx' },
+      themes:  { list: THEMES,  eqKey: 'equippedTheme' },
+      frames:  { list: FRAMES,  eqKey: 'equippedFrame' }
+    };
+    const { list, eqKey } = map[tab] || map.skins;
 
     grid.innerHTML = list.map(item => {
-      const equipped = p[eqKey] === item.id;
+      const equipped = (p[eqKey] || (tab === 'frames' ? 'none' : '')) === item.id;
       let preview = '';
-      if (tab === 'skins') preview = `${renderPieceSVG('X', item.id)}${renderPieceSVG('O', item.id)}`;
+      if (tab === 'skins')        preview = `${renderPieceSVG('X', item.id)}${renderPieceSVG('O', item.id)}`;
       else if (tab === 'effects') preview = renderEffectIcon(item.id);
-      else preview = `<div class="theme-swatch" style="background:${item.swatch}"></div>`;
+      else if (tab === 'themes')  preview = renderThemePreview(item.id);
+      else                        preview = renderAvatarHTML(p.avatar, item.id, p.name, 'avatar-md');
 
       const selectBtn = equipped
         ? `<button class="btn btn-sm" disabled>使用中</button>`
@@ -1120,31 +1293,61 @@ const UI = (() => {
     }).join('');
   }
 
-  async function openLeaderboard() {
-    openModal('modal-leaderboard');
+  function renderLeaderboardRow(r) {
+    const rk = getRankInfo(r.elo);
+    return `<div class="lb-row ${r.isMe ? 'me' : ''}">
+      <div class="lb-left">
+        <span class="lb-rank ${r.rank <= 3 ? 'top' : ''}">${r.rank}</span>
+        ${renderAvatarHTML(r.avatar, r.frame, r.name, 'avatar-sm')}
+        <div style="min-width:0">
+          <div class="lb-name">${escapeHTML(r.name)}</div>
+          <div style="font-size:0.68rem;color:${rk.color}">${rk.label} · ${r.wins} 勝</div>
+        </div>
+      </div>
+      <div class="lb-elo">${r.elo}</div>
+    </div>`;
+  }
+
+  async function loadLeaderboard(reset = true) {
     const listEl = document.getElementById('lb-list');
     const hintEl = document.getElementById('lb-hint');
-    listEl.innerHTML = '<div class="muted-center">讀取排行榜中...</div>';
-    hintEl.textContent = '';
+    const moreBtn = document.getElementById('lb-load-more');
+    const myRankEl = document.getElementById('lb-my-rank');
+
+    if (reset) {
+      openModal('modal-leaderboard');
+      listEl.innerHTML = '<div class="muted-center">讀取全球排行榜中...</div>';
+      moreBtn.style.display = 'none';
+      myRankEl.classList.remove('show');
+      hintEl.textContent = '';
+    } else {
+      moreBtn.disabled = true;
+      moreBtn.textContent = '載入中...';
+    }
 
     try {
-      const { isCloud, rows } = await Cloud.fetchLeaderboard();
-      listEl.innerHTML = rows.map((r, i) => {
-        const rk = getRankInfo(r.elo);
-        return `<div class="lb-row ${r.isMe ? 'me' : ''}">
-          <div class="lb-left">
-            <span class="lb-rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
-            <div>
-              <div>${escapeHTML(r.name)}</div>
-              <div style="font-size:0.7rem;color:${rk.color}">${rk.label} · ${r.wins} 勝</div>
-            </div>
-          </div>
-          <div class="lb-elo">${r.elo}</div>
-        </div>`;
-      }).join('');
-      hintEl.textContent = isCloud ? '顯示全球前 20 名（依排位 ELO 排序）' : '本地模式中，登入雲端帳號即可參與全球排行';
+      const { isCloud, rows, myRank, hasMore } = await Cloud.fetchLeaderboard(reset);
+      const html = rows.map(renderLeaderboardRow).join('');
+      if (reset) listEl.innerHTML = html || '<div class="muted-center">目前還沒有排位紀錄</div>';
+      else listEl.insertAdjacentHTML('beforeend', html);
+
+      if (reset && myRank) {
+        const p = Cloud.getProfile();
+        myRankEl.innerHTML = `<span>你的全球排名：第 #${myRank} 名</span><span>ELO ${p.elo}</span>`;
+        myRankEl.classList.add('show');
+      }
+
+      moreBtn.style.display = hasMore ? 'inline-flex' : 'none';
+      moreBtn.disabled = false;
+      moreBtn.textContent = '載入更多玩家';
+      const totalShown = listEl.querySelectorAll('.lb-row').length;
+      hintEl.textContent = isCloud
+        ? `目前顯示前 ${totalShown} 名玩家（不限名額，可往下繼續載入）`
+        : '本地模式中，登入雲端帳號即可參與全球排位榜';
     } catch (_) {
-      listEl.innerHTML = '<div class="muted-center">讀取失敗，請確認網路連線</div>';
+      if (reset) listEl.innerHTML = '<div class="muted-center">讀取失敗，請確認網路連線</div>';
+      moreBtn.disabled = false;
+      moreBtn.textContent = '載入更多玩家';
     }
   }
 
@@ -1154,6 +1357,13 @@ const UI = (() => {
     const ready = Cloud.isCloudReady();
     const total = p.wins + p.losses;
     const rate = total ? Math.round((p.wins / total) * 100) : 0;
+
+    applyAvatarDOM(
+      document.getElementById('acc-avatar-wrap'),
+      document.getElementById('acc-avatar'),
+      { avatar: p.avatar, frame: p.equippedFrame, name: p.name },
+      'avatar-lg'
+    );
 
     document.getElementById('acc-status').textContent = user
       ? `雲端同步中 · ${user.email || user.displayName || 'Google 玩家'}`
@@ -1169,7 +1379,7 @@ const UI = (() => {
     document.getElementById('acc-auth-section').style.display = (ready && !user) ? 'block' : 'none';
     document.getElementById('btn-logout').style.display = (ready && user) ? 'inline-flex' : 'none';
     document.getElementById('acc-cloud-tip').textContent = ready
-      ? (user ? '造型偏好與 ELO 段位已自動同步至雲端' : '登入雲端帳號以跨裝置保存段位與參與全球排行')
+      ? (user ? '照片頭像、造型偏好與 ELO 段位皆已雲端同步' : '登入雲端帳號以跨裝置保存段位與參與全球排行')
       : '尚未填入 Firebase 金鑰（於 cloud.js 設定即可開啟雲端）';
   }
 
@@ -1201,7 +1411,7 @@ const UI = (() => {
     },
     renderProfileHUD,
     renderStyleModal,
-    openLeaderboard,
+    loadLeaderboard,
     renderAccountModal,
     getActiveStyleTab: () => activeStyleTab,
     getCellCenter,
@@ -1244,7 +1454,7 @@ const UI = (() => {
 })();
 
 /* =================================================================
-   8. 遊戲流程、盲棋控制、重播與分享圖卡
+   9. 遊戲流程、盲棋、重播與分享圖卡
    ================================================================= */
 function clearBlindTimers() {
   Game.blindTimers.forEach(t => clearTimeout(t));
@@ -1264,15 +1474,16 @@ function startGame(mode, myRole = 'X', blitz = false, blind = false) {
   const emoteBar = document.getElementById('emote-bar');
 
   if (mode === 'local') {
-    Game.players.X = { name: p.name, elo: null, skin: p.equippedSkin, fx: p.equippedFx };
-    Game.players.O = { name: '玩家 O', elo: null, skin: p.equippedSkin, fx: p.equippedFx };
+    Game.players.X = { name: p.name, elo: null, skin: p.equippedSkin, fx: p.equippedFx, avatar: p.avatar, frame: p.equippedFrame };
+    Game.players.O = { name: '玩家 O', elo: null, skin: p.equippedSkin, fx: p.equippedFx, avatar: '', frame: 'none' };
     netBar.classList.remove('visible');
     emoteBar.classList.remove('visible');
   } else if (mode === 'ai') {
     const diffLabel = { easy: 'AI · 簡單', medium: 'AI · 中等', hard: 'AI · 困難' }[Game.aiDiff];
-    const aiSkin = Game.aiDiff === 'hard' ? 'void' : (Game.aiDiff === 'medium' ? 'cyber' : 'zen');
-    Game.players.X = { name: p.name, elo: p.elo, skin: p.equippedSkin, fx: p.equippedFx };
-    Game.players.O = { name: diffLabel, elo: null, skin: aiSkin, fx: 'spark' };
+    const aiSkin = Game.aiDiff === 'hard' ? 'celestial' : (Game.aiDiff === 'medium' ? 'cyber' : 'zen');
+    const aiFrame = Game.aiDiff === 'hard' ? 'void' : (Game.aiDiff === 'medium' ? 'cyber' : 'none');
+    Game.players.X = { name: p.name, elo: p.elo, skin: p.equippedSkin, fx: p.equippedFx, avatar: p.avatar, frame: p.equippedFrame };
+    Game.players.O = { name: diffLabel, elo: null, skin: aiSkin, fx: 'spark', avatar: '', frame: aiFrame };
     netBar.classList.remove('visible');
     emoteBar.classList.remove('visible');
   } else if (mode === 'quickbot') {
@@ -1286,6 +1497,10 @@ function startGame(mode, myRole = 'X', blitz = false, blind = false) {
     emoteBar.classList.add('visible');
     document.getElementById('net-room-pill').textContent = Net.getRoomCode();
   }
+
+  // 渲染雙方對戰頭像與頭像框
+  applyAvatarDOM(document.getElementById('game-avatar-wrap-x'), document.getElementById('game-avatar-x'), Game.players.X, 'avatar-sm');
+  applyAvatarDOM(document.getElementById('game-avatar-wrap-o'), document.getElementById('game-avatar-o'), Game.players.O, 'avatar-sm');
 
   document.getElementById('label-x').textContent = Game.players.X.name;
   document.getElementById('label-o').textContent = Game.players.O.name;
@@ -1351,7 +1566,6 @@ function handleCellClick(index) {
   if (Game.mode === 'ai' && Game.turn !== 'X') return;
 
   if (Game.queues.X.includes(index) || Game.queues.O.includes(index)) {
-    // 盲棋模式誤點已佔領的隱形格：給予微震與提示，不洩露是誰的棋
     if (Game.blind) {
       UI.flashBlockedCell(index);
       SoundFX.playBlocked();
@@ -1360,9 +1574,7 @@ function handleCellClick(index) {
     return;
   }
 
-  if (Game.mode === 'online') {
-    Net.send({ type: 'MOVE', index, step: Game.step + 1 });
-  }
+  if (Game.mode === 'online') Net.send({ type: 'MOVE', index, step: Game.step + 1 });
   executeMove(index);
 }
 
@@ -1409,10 +1621,7 @@ function triggerBotMove() {
   Game.isLocked = true;
   clearTimeout(Game.aiTimer);
 
-  const delay = Game.mode === 'quickbot'
-    ? 600 + Math.random() * 1200
-    : 340;
-
+  const delay = Game.mode === 'quickbot' ? 600 + Math.random() * 1200 : 340;
   Game.aiTimer = setTimeout(() => {
     if (Game.gameOver || !isBotTurn()) return;
     const botRole = Game.turn;
@@ -1465,13 +1674,10 @@ async function finishRound(winner, winLine, reason) {
     const oppRole = Game.myRole === 'X' ? 'O' : 'X';
     const didWin = Game.mode === 'local' ? true : (winner === Game.myRole);
 
-    if (Game.mode !== 'local') {
-      setStreak(didWin ? getStreak() + 1 : 0);
-    }
+    if (Game.mode !== 'local') setStreak(didWin ? getStreak() + 1 : 0);
 
     const res = await Cloud.recordMatch({
       mode: Game.mode === 'quickbot' ? 'online' : Game.mode,
-      aiDiff: Game.aiDiff,
       didWin,
       oppElo: Game.players[oppRole].elo || 1000
     });
@@ -1522,7 +1728,6 @@ function openGameOverModal() {
   UI.openModal('modal-gameover');
 }
 
-/* 局末極速重播 */
 function startReplay() {
   if (!Game.history.length) return;
   stopReplay(false);
@@ -1570,7 +1775,6 @@ function stopReplay(reopenModal = false) {
   if (reopenModal && Game.gameOver) openGameOverModal();
 }
 
-/* 高解析戰績分享圖卡 */
 async function shareResultCard() {
   const c = document.createElement('canvas');
   c.width = 900;
@@ -1608,7 +1812,7 @@ async function shareResultCard() {
 
   const bx = 210, by = 345, bSize = 480, gap = 18;
   const cellSize = (bSize - gap * 4) / 3;
-  ctx.fillStyle = dark ? '#0e1422' : '#e5e9f0';
+  ctx.fillStyle = dark ? '#0e1422' : '#e5eaf2';
   roundRect(ctx, bx, by, bSize, bSize, 32);
   ctx.fill();
 
@@ -1712,28 +1916,28 @@ function fallbackCopy(text, msg) {
 }
 
 /* =================================================================
-   9. 事件綁定與啟動
+   10. 事件綁定與啟動
    ================================================================= */
+PWA.init();
 UI.initBoardDOM();
 Cloud.subscribe((p, u) => UI.renderProfileHUD(p, u));
 Cloud.init();
 
-document.getElementById('btn-theme-mode').addEventListener('click', () => {
-  SoundFX.playClick();
-  ThemeMode.toggle();
-});
+document.getElementById('btn-install-pwa').addEventListener('click', () => { SoundFX.playClick(); PWA.triggerInstall(); });
+document.getElementById('btn-close-pwa').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-pwa'); });
+document.getElementById('btn-theme-mode').addEventListener('click', () => { SoundFX.playClick(); ThemeMode.toggle(); });
 document.getElementById('btn-sound').addEventListener('click', () => SoundFX.toggle());
 document.getElementById('btn-rules').addEventListener('click', () => { SoundFX.playClick(); UI.openModal('modal-rules'); });
 document.getElementById('btn-close-rules').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-rules'); });
 
-// 外觀造型工作室（點底部按鈕或大廳預覽方塊皆可開啟）
-function openStyleStudio() {
+// 外觀與頭像框工作室
+function openStyleStudio(tab = 'skins') {
   SoundFX.playClick();
-  UI.renderStyleModal('skins');
+  UI.renderStyleModal(tab);
   UI.openModal('modal-style');
 }
-document.getElementById('btn-style').addEventListener('click', openStyleStudio);
-document.getElementById('hero-preview').addEventListener('click', openStyleStudio);
+document.getElementById('btn-style').addEventListener('click', () => openStyleStudio('skins'));
+document.getElementById('hero-preview').addEventListener('click', () => openStyleStudio('skins'));
 document.getElementById('btn-close-style').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-style'); });
 
 document.querySelectorAll('.style-tab').forEach(tab => {
@@ -1755,22 +1959,52 @@ document.getElementById('style-grid').addEventListener('click', async (e) => {
   const tab = UI.getActiveStyleTab();
 
   try {
-    // 全部商品 price = 0，直接透過既有 Cloud.buyItem 免費解鎖並同步裝備
-    const item = await Cloud.buyItem(tab, id);
+    const item = await Cloud.equipStyle(tab, id);
     SoundFX.playClick();
     UI.toast(`已套用「${item.name}」`);
   } catch (err) {
-    UI.toast(err.message || '切換失敗');
+    UI.toast(err.message || '套用失敗');
   }
 });
 
-// 排行榜
-document.getElementById('btn-leaderboard').addEventListener('click', () => { SoundFX.playClick(); UI.openLeaderboard(); });
+// 全球排行榜（不限 20 人，支援載入更多）
+document.getElementById('btn-leaderboard').addEventListener('click', () => { SoundFX.playClick(); UI.loadLeaderboard(true); });
+document.getElementById('lb-load-more').addEventListener('click', () => { SoundFX.playClick(); UI.loadLeaderboard(false); });
 document.getElementById('btn-close-lb').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-leaderboard'); });
 
-// 帳號檔案
+// 玩家檔案與照片大頭照上傳
 document.getElementById('profile-bar').addEventListener('click', () => { SoundFX.playClick(); UI.renderAccountModal(); UI.openModal('modal-account'); });
 document.getElementById('btn-close-acc').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-account'); });
+
+const avatarInput = document.getElementById('acc-avatar-input');
+document.getElementById('btn-upload-avatar').addEventListener('click', () => {
+  SoundFX.playClick();
+  avatarInput.value = '';
+  avatarInput.click();
+});
+avatarInput.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    UI.toast('正在處理照片...');
+    const dataUrl = await compressAvatarFile(file);
+    await Cloud.updateAvatar(dataUrl);
+    SoundFX.playClick();
+    UI.toast('已更新大頭照！');
+  } catch (err) {
+    UI.toast(err.message || '照片更新失敗');
+  }
+});
+document.getElementById('btn-clear-avatar').addEventListener('click', async () => {
+  try {
+    await Cloud.updateAvatar('');
+    SoundFX.playClick();
+    UI.toast('已恢復預設頭像');
+  } catch (err) {
+    UI.toast(err.message || '操作失敗');
+  }
+});
+
 document.getElementById('btn-save-name').addEventListener('click', async () => {
   try { await Cloud.updateNickname(document.getElementById('acc-name-input').value); SoundFX.playClick(); UI.toast('暱稱已更新'); }
   catch (e) { UI.toast(e.message); }
