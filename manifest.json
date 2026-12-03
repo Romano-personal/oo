@@ -1,6 +1,6 @@
 {
   "name": "消失圈圈叉叉 | Infinite Tic-Tac-Toe",
-  "short_name": "消失井字棋",
+  "short_name": "Limit 3",
   "description": "最多三子、下四消一的極速記憶對戰棋遊",
   "start_url": "./",
   "scope": "./",
