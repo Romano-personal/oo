@@ -961,7 +961,7 @@ const Net = (() => {
     qmFallbackTimer = setTimeout(() => {
       if (!qmActive || qmMatched) return;
       launchQuickBotMatch();
-    }, 3500);
+    }, 6500);
 
     if (typeof window.Peer === 'undefined') return;
     probeQuickSlot(0);
