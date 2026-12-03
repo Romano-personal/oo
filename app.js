@@ -1,18 +1,66 @@
 /* =================================================================
-   主程式：音效引擎、多風格粒子系統、消失 Minimax AI、PeerJS P2P、UI 控制
+   主程式：無商店純粹競技版（全免費外觀、6 秒快棋、記憶盲棋、局內氣泡、重播與分享圖卡）
    ================================================================= */
 import {
   SKINS, EFFECTS, THEMES,
-  getSkin, renderPieceSVG, getRankInfo, todayKey
+  getSkin, renderPieceSVG, renderEffectIcon, getRankInfo
 } from './catalog.js';
 import { Cloud } from './cloud.js';
 
+const MODE_STORAGE_KEY = 'inf_ttt_color_mode_v3';
+const STREAK_KEY = 'inf_ttt_streak_v3';
+const BLITZ_MS = 6000;
+const BLIND_DELAY_MS = 1100;
+
 /* =================================================================
-   1. Web Audio API 程式合成音效引擎
+   1. 淺深色切換、震動與連勝工具
+   ================================================================= */
+const ThemeMode = (() => {
+  const sunSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
+  const moonSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>`;
+
+  let mode = localStorage.getItem(MODE_STORAGE_KEY) || 'light';
+
+  function apply(m) {
+    mode = m;
+    document.documentElement.dataset.mode = mode;
+    document.getElementById('icon-theme-mode').innerHTML = mode === 'dark' ? sunSVG : moonSVG;
+    const meta = document.getElementById('meta-theme-color');
+    if (meta) meta.content = mode === 'dark' ? '#090c14' : '#f5f6f8';
+  }
+
+  function toggle() {
+    apply(mode === 'light' ? 'dark' : 'light');
+    try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch (_) {}
+  }
+
+  apply(mode);
+  return { toggle, isDark: () => mode === 'dark' };
+})();
+
+function vibrate(pattern) {
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (_) {}
+}
+
+function getStreak() { return Math.max(0, Number(localStorage.getItem(STREAK_KEY) || 0)); }
+function setStreak(n) { try { localStorage.setItem(STREAK_KEY, String(Math.max(0, n))); } catch (_) {} }
+
+function resolvePieceColor(player, skinId) {
+  const skin = getSkin(skinId);
+  if (skin.id === 'zen' && player === 'X') return ThemeMode.isDark() ? '#f8fafc' : '#1e293b';
+  return player === 'X' ? skin.xColor : skin.oColor;
+}
+
+/* =================================================================
+   2. 清脆 Web Audio 合成音效（落子、死鬥升調、消散、倒數滴答、阻擋、勝利）
    ================================================================= */
 const SoundFX = (() => {
+  const onSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/></svg>`;
+  const offSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+
   let ctx = null;
   let enabled = true;
+  document.getElementById('icon-sound').innerHTML = onSVG;
 
   function init() {
     if (!ctx) {
@@ -26,23 +74,23 @@ const SoundFX = (() => {
     window.addEventListener(evt, init, { once: true, passive: true });
   });
 
-  function playPlace(player) {
+  function playPlace(player, tense = false) {
     if (!enabled) return;
     init();
     if (!ctx) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = player === 'X' ? 'triangle' : 'sine';
-    const base = player === 'X' ? 520 : 390;
+    osc.type = 'sine';
+    const base = (player === 'X' ? 540 : 420) * (tense ? 1.13 : 1);
     osc.frequency.setValueAtTime(base, now);
-    osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.08);
-    gain.gain.setValueAtTime(0.2, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.32, now + 0.065);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.15);
+    osc.stop(now + 0.13);
   }
 
   function playVanish() {
@@ -53,19 +101,54 @@ const SoundFX = (() => {
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
-    osc.type = 'sawtooth';
+    osc.type = 'triangle';
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(900, now);
-    filter.frequency.exponentialRampToValueAtTime(140, now + 0.22);
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(75, now + 0.22);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+    filter.frequency.setValueAtTime(860, now);
+    filter.frequency.exponentialRampToValueAtTime(160, now + 0.2);
+    osc.frequency.setValueAtTime(300, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.2);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.24);
+    osc.stop(now + 0.22);
+  }
+
+  function playBlocked() {
+    if (!enabled) return;
+    init();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(150, now);
+    osc.frequency.exponentialRampToValueAtTime(105, now + 0.09);
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  function playTick() {
+    if (!enabled) return;
+    init();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(920, now);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.04);
   }
 
   function playWin() {
@@ -73,36 +156,17 @@ const SoundFX = (() => {
     init();
     if (!ctx) return;
     [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
-      const now = ctx.currentTime + i * 0.085;
+      const now = ctx.currentTime + i * 0.08;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.19, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      gain.gain.setValueAtTime(0.17, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.35);
-    });
-  }
-
-  function playCoin() {
-    if (!enabled) return;
-    init();
-    if (!ctx) return;
-    [987.77, 1318.51].forEach((freq, i) => {
-      const now = ctx.currentTime + i * 0.07;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.16, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.21);
+      osc.stop(now + 0.31);
     });
   }
 
@@ -114,26 +178,27 @@ const SoundFX = (() => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(640, now);
-    gain.gain.setValueAtTime(0.07, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    osc.frequency.setValueAtTime(680, now);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.05);
+    osc.stop(now + 0.045);
   }
 
   function toggle() {
     enabled = !enabled;
+    document.getElementById('icon-sound').innerHTML = enabled ? onSVG : offSVG;
     if (enabled) playClick();
     return enabled;
   }
 
-  return { playPlace, playVanish, playWin, playCoin, playClick, toggle };
+  return { playPlace, playVanish, playBlocked, playTick, playWin, playClick, toggle };
 })();
 
 /* =================================================================
-   2. 按需渲染 Canvas 粒子與多風格特效引擎
+   3. 按需渲染 Canvas 粒子引擎（6 種特效，含幾何紙花）
    ================================================================= */
 const Particles = (() => {
   const canvas = document.getElementById('particle-canvas');
@@ -142,6 +207,8 @@ const Particles = (() => {
   let rings = [];
   let bolts = [];
   let rafId = null;
+
+  const CONFETTI_COLORS = ['#0066ff', '#ff2e55', '#f59e0b', '#10b981', '#8b5cf6'];
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -152,29 +219,28 @@ const Particles = (() => {
   window.addEventListener('resize', resize);
   resize();
 
-  function wake() {
-    if (!rafId) rafId = requestAnimationFrame(loop);
-  }
+  function wake() { if (!rafId) rafId = requestAnimationFrame(loop); }
 
-  function spawnEffect(x, y, color, fxId = 'spark', intensity = 1) {
-    const count = Math.round(16 * intensity);
+  function spawnEffect(x, y, color, fxId = 'confetti', intensity = 1) {
+    const count = Math.round(15 * intensity);
+    const secondary = ThemeMode.isDark() ? '#f8fafc' : '#0f172a';
 
     if (fxId === 'shockwave' || fxId === 'supernova') {
-      rings.push({ x, y, r: 8, maxR: 58 * intensity, color, alpha: 0.95, lw: 4 });
+      rings.push({ x, y, r: 8, maxR: 56 * intensity, color, alpha: 0.9, lw: 3.5 });
       if (fxId === 'supernova') {
-        rings.push({ x, y, r: 2, maxR: 84 * intensity, color: '#ffffff', alpha: 0.75, lw: 2.5 });
+        rings.push({ x, y, r: 2, maxR: 80 * intensity, color: secondary, alpha: 0.55, lw: 2.2 });
       }
     }
 
     if (fxId === 'lightning') {
-      const boltCount = Math.round(5 * intensity);
-      for (let b = 0; b < boltCount; b++) {
-        const angle = (Math.PI * 2 * b) / boltCount + Math.random() * 0.5;
+      const n = Math.round(5 * intensity);
+      for (let b = 0; b < n; b++) {
+        const angle = (Math.PI * 2 * b) / n + Math.random() * 0.5;
         const pts = [{ x, y }];
         let cx = x, cy = y;
         for (let s = 1; s <= 4; s++) {
-          const dist = (14 + Math.random() * 14) * intensity;
-          const jitter = (Math.random() - 0.5) * 0.8;
+          const dist = (13 + Math.random() * 13) * intensity;
+          const jitter = (Math.random() - 0.5) * 0.85;
           cx += Math.cos(angle + jitter) * dist;
           cy += Math.sin(angle + jitter) * dist;
           pts.push({ x: cx, y: cy });
@@ -185,30 +251,36 @@ const Particles = (() => {
 
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = (1.6 + Math.random() * 3.8) * intensity;
+      const speed = (1.7 + Math.random() * 3.8) * intensity;
+      let shape = 'dot';
+      let pColor = color;
+      if (fxId === 'sakura') { shape = 'petal'; pColor = i % 2 ? '#fb7185' : '#f43f5e'; }
+      else if (fxId === 'supernova') { shape = 'star'; }
+      else if (fxId === 'confetti') { shape = i % 2 ? 'rect' : 'tri'; pColor = CONFETTI_COLORS[i % CONFETTI_COLORS.length]; }
+
       particles.push({
         x, y,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        size: fxId === 'sakura' ? 4 + Math.random() * 3 : 2 + Math.random() * 3,
+        vy: Math.sin(angle) * speed - (fxId === 'confetti' ? 1.2 : 0),
+        size: (fxId === 'sakura' || fxId === 'confetti') ? 4 + Math.random() * 3.2 : 2.2 + Math.random() * 3,
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 0.22,
-        shape: fxId === 'sakura' ? 'petal' : (fxId === 'supernova' ? 'star' : 'dot'),
-        color: fxId === 'sakura' ? (i % 2 ? '#fda4af' : '#f472b6') : color,
+        vrot: (Math.random() - 0.5) * 0.25,
+        shape,
+        color: pColor,
         alpha: 1,
-        decay: fxId === 'sakura' ? 0.015 : 0.024 + Math.random() * 0.02
+        decay: (fxId === 'sakura' || fxId === 'confetti') ? 0.016 : 0.025 + Math.random() * 0.02
       });
     }
     wake();
   }
 
-  function fireworks(color, fxId = 'spark') {
+  function fireworks(color, fxId = 'confetti') {
     const w = window.innerWidth;
     const h = window.innerHeight;
     [0.24, 0.5, 0.76].forEach((rx, idx) => {
       setTimeout(() => {
-        spawnEffect(w * rx, h * (0.3 + Math.random() * 0.24), color, fxId, 1.45);
-      }, idx * 150);
+        spawnEffect(w * rx, h * (0.3 + Math.random() * 0.22), color, fxId, 1.45);
+      }, idx * 140);
     });
   }
 
@@ -237,7 +309,7 @@ const Particles = (() => {
       ctx.save();
       ctx.globalAlpha = b.alpha;
       ctx.strokeStyle = b.color;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       b.pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
       ctx.stroke();
@@ -249,7 +321,7 @@ const Particles = (() => {
       p.x += p.vx;
       p.y += p.vy;
       p.vx *= 0.96;
-      p.vy = p.vy * 0.96 + (p.shape === 'petal' ? 0.09 : 0.05);
+      p.vy = p.vy * 0.96 + (p.shape === 'rect' || p.shape === 'tri' ? 0.12 : (p.shape === 'petal' ? 0.09 : 0.05));
       p.rot += p.vrot;
       p.alpha -= p.decay;
       if (p.alpha <= 0) { particles.splice(i, 1); continue; }
@@ -262,6 +334,15 @@ const Particles = (() => {
       if (p.shape === 'petal') {
         ctx.beginPath();
         ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 'rect') {
+        ctx.fillRect(-p.size * 0.7, -p.size * 0.45, p.size * 1.4, p.size * 0.9);
+      } else if (p.shape === 'tri') {
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size * 0.8);
+        ctx.lineTo(p.size * 0.75, p.size * 0.65);
+        ctx.lineTo(-p.size * 0.75, p.size * 0.65);
+        ctx.closePath();
         ctx.fill();
       } else if (p.shape === 'star') {
         ctx.fillRect(-p.size, -1.2, p.size * 2, 2.4);
@@ -285,7 +366,7 @@ const Particles = (() => {
 })();
 
 /* =================================================================
-   3. 核心遊戲狀態 & 消失機制 Minimax AI
+   4. 核心狀態與對稱型消失 Minimax AI
    ================================================================= */
 const WIN_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -294,8 +375,10 @@ const WIN_LINES = [
 ];
 
 const Game = {
-  mode: 'local',
+  mode: 'local',          // 'local' | 'ai' | 'online' | 'quickbot'
   aiDiff: 'hard',
+  blitz: false,
+  blind: false,
   queues: { X: [], O: [] },
   turn: 'X',
   roundNum: 1,
@@ -303,11 +386,20 @@ const Game = {
   scores: { X: 0, O: 0 },
   gameOver: false,
   matchSettled: false,
+  isReplaying: false,
   myRole: 'X',
   isLocked: false,
   aiTimer: null,
+  blindTimers: [],
+  replayTimers: [],
   rematchMe: false,
   rematchPeer: false,
+  lastEmoteAt: 0,
+  history: [],
+  winLine: null,
+  lastWinner: null,
+  lastWinReason: '',
+  lastEloDelta: 0,
   players: {
     X: { name: '玩家 X', elo: 1000, skin: 'classic', fx: 'spark' },
     O: { name: '玩家 O', elo: 1000, skin: 'classic', fx: 'spark' }
@@ -324,8 +416,8 @@ function getWinningLine(queue) {
 }
 
 const AI = (() => {
-  function avail(qx, qo) {
-    const occ = new Set([...qx, ...qo]);
+  function avail(qA, qB) {
+    const occ = new Set([...qA, ...qB]);
     const res = [];
     for (let i = 0; i < 9; i++) if (!occ.has(i)) res.push(i);
     return res;
@@ -335,33 +427,33 @@ const AI = (() => {
     return q.length === 3 ? [q[1], q[2], idx] : [...q, idx];
   }
 
-  function evaluate(qx, qo, turn) {
+  function evaluate(aiQ, huQ, isAiTurn) {
     let score = 0;
-    const keepO = (qo.length === 3 && turn === 'O') ? qo.slice(1) : qo;
-    const keepX = (qx.length === 3 && turn === 'X') ? qx.slice(1) : qx;
-    const sO = new Set(keepO);
-    const sX = new Set(keepX);
+    const kAi = (aiQ.length === 3 && isAiTurn) ? aiQ.slice(1) : aiQ;
+    const kHu = (huQ.length === 3 && !isAiTurn) ? huQ.slice(1) : huQ;
+    const sAi = new Set(kAi);
+    const sHu = new Set(kHu);
     for (const [a, b, c] of WIN_LINES) {
-      const o = (sO.has(a) ? 1 : 0) + (sO.has(b) ? 1 : 0) + (sO.has(c) ? 1 : 0);
-      const x = (sX.has(a) ? 1 : 0) + (sX.has(b) ? 1 : 0) + (sX.has(c) ? 1 : 0);
-      if (o === 2 && x === 0) score += 12;
-      if (x === 2 && o === 0) score -= 14;
+      const aiC = (sAi.has(a) ? 1 : 0) + (sAi.has(b) ? 1 : 0) + (sAi.has(c) ? 1 : 0);
+      const huC = (sHu.has(a) ? 1 : 0) + (sHu.has(b) ? 1 : 0) + (sHu.has(c) ? 1 : 0);
+      if (aiC === 2 && huC === 0) score += 12;
+      if (huC === 2 && aiC === 0) score -= 14;
     }
-    if (sO.has(4)) score += 4;
-    if (sX.has(4)) score -= 4;
+    if (sAi.has(4)) score += 4;
+    if (sHu.has(4)) score -= 4;
     return score;
   }
 
-  function minimax(qx, qo, isMax, depth, maxDepth, alpha, beta) {
-    if (getWinningLine(qo)) return 100 - depth;
-    if (getWinningLine(qx)) return depth - 100;
-    if (depth >= maxDepth) return evaluate(qx, qo, isMax ? 'O' : 'X');
+  function minimax(aiQ, huQ, isMax, depth, maxDepth, alpha, beta) {
+    if (getWinningLine(aiQ)) return 100 - depth;
+    if (getWinningLine(huQ)) return depth - 100;
+    if (depth >= maxDepth) return evaluate(aiQ, huQ, isMax);
 
-    const moves = avail(qx, qo);
+    const moves = avail(aiQ, huQ);
     if (isMax) {
       let best = -Infinity;
       for (const m of moves) {
-        const val = minimax(qx, apply(qo, m), false, depth + 1, maxDepth, alpha, beta);
+        const val = minimax(apply(aiQ, m), huQ, false, depth + 1, maxDepth, alpha, beta);
         if (val > best) best = val;
         if (best > alpha) alpha = best;
         if (beta <= alpha) break;
@@ -370,7 +462,7 @@ const AI = (() => {
     }
     let best = Infinity;
     for (const m of moves) {
-      const val = minimax(apply(qx, m), qo, true, depth + 1, maxDepth, alpha, beta);
+      const val = minimax(aiQ, apply(huQ, m), true, depth + 1, maxDepth, alpha, beta);
       if (val < best) best = val;
       if (best < beta) beta = best;
       if (beta <= alpha) break;
@@ -378,20 +470,20 @@ const AI = (() => {
     return best;
   }
 
-  function chooseMove(qx, qo, diff) {
-    const moves = avail(qx, qo);
+  function chooseMove(aiQ, huQ, diff) {
+    const moves = avail(aiQ, huQ);
     if (!moves.length) return -1;
 
     if (diff === 'easy') {
-      if (Math.random() < 0.3) {
-        for (const m of moves) if (getWinningLine(apply(qo, m))) return m;
+      if (Math.random() < 0.32) {
+        for (const m of moves) if (getWinningLine(apply(aiQ, m))) return m;
       }
       return moves[Math.floor(Math.random() * moves.length)];
     }
 
     if (diff === 'medium') {
-      for (const m of moves) if (getWinningLine(apply(qo, m))) return m;
-      for (const m of moves) if (getWinningLine(apply(qx, m))) return m;
+      for (const m of moves) if (getWinningLine(apply(aiQ, m))) return m;
+      for (const m of moves) if (getWinningLine(apply(huQ, m))) return m;
       if (moves.includes(4) && Math.random() < 0.65) return 4;
       return moves[Math.floor(Math.random() * moves.length)];
     }
@@ -399,7 +491,7 @@ const AI = (() => {
     let bestScore = -Infinity;
     let bestMoves = [];
     for (const m of moves) {
-      const s = minimax(qx, apply(qo, m), false, 1, 6, -Infinity, Infinity);
+      const s = minimax(apply(aiQ, m), huQ, false, 1, 6, -Infinity, Infinity);
       if (s > bestScore) { bestScore = s; bestMoves = [m]; }
       else if (s === bestScore) bestMoves.push(m);
     }
@@ -410,16 +502,105 @@ const AI = (() => {
 })();
 
 /* =================================================================
-   4. PeerJS (WebRTC P2P) 低延遲連線模組（含造型/檔案握手同步）
+   5. 6 秒快棋倒數控制器（最後 2 秒滴答警示 + 網路寬限防卡死）
+   ================================================================= */
+const TurnTimer = (() => {
+  const wrap = document.getElementById('timer-wrap');
+  const bar = document.getElementById('timer-bar');
+  const txt = document.getElementById('timer-text');
+  const boardEl = document.getElementById('board');
+  let rafId = null;
+  let deadline = 0;
+  let lastTickSec = -1;
+
+  function stop() {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+    lastTickSec = -1;
+    boardEl.classList.remove('urgent');
+    txt.classList.remove('urgent');
+    if (!Game.blitz) {
+      wrap.classList.remove('visible');
+      txt.textContent = '';
+    }
+  }
+
+  function start() {
+    stop();
+    if (!Game.blitz || Game.gameOver || Game.isReplaying) {
+      wrap.classList.remove('visible');
+      txt.textContent = '';
+      return;
+    }
+
+    wrap.classList.add('visible');
+    bar.classList.toggle('o-turn', Game.turn === 'O');
+    bar.classList.remove('urgent');
+    deadline = performance.now() + BLITZ_MS;
+    lastTickSec = 3;
+
+    function tick(now) {
+      if (Game.gameOver || Game.isReplaying) { stop(); return; }
+      const diff = deadline - now;
+      const remain = Math.max(0, diff);
+      bar.style.transform = `scaleX(${remain / BLITZ_MS})`;
+      txt.textContent = `${(remain / 1000).toFixed(1)}s`;
+
+      const urgent = remain <= 2000;
+      bar.classList.toggle('urgent', urgent);
+      txt.classList.toggle('urgent', urgent);
+      boardEl.classList.toggle('urgent', urgent);
+
+      // 最後 2 秒每秒清脆滴答一聲
+      const secCeil = Math.ceil(remain / 1000);
+      if (urgent && secCeil > 0 && secCeil < lastTickSec) {
+        lastTickSec = secCeil;
+        SoundFX.playTick();
+      }
+
+      if (Game.mode === 'online' && Game.turn !== Game.myRole) {
+        // 等待對手時預留 2.5 秒網路寬限，避免對手切背景卡死
+        if (diff <= -2500) {
+          stop();
+          finishRound(Game.myRole, null, '對手超時判負');
+          return;
+        }
+      } else if (diff <= 0) {
+        stop();
+        handleTurnTimeout();
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+
+  return { start, stop };
+})();
+
+function handleTurnTimeout() {
+  if (Game.gameOver) return;
+  const loser = Game.turn;
+  const winner = loser === 'X' ? 'O' : 'X';
+  if (Game.mode === 'online') Net.send({ type: 'TIMEOUT', winner });
+  const msg = Game.mode === 'local'
+    ? `${Game.players[loser].name} 超時判負`
+    : (winner === Game.myRole ? '對手超時判負' : '時間耗盡判負');
+  finishRound(winner, null, msg);
+}
+
+/* =================================================================
+   6. PeerJS P2P 連線 + 零等待公開快速排位
    ================================================================= */
 const Net = (() => {
-  const PREFIX = 'inf-ttt-v2-';
+  const PREFIX_ROOM = 'inf-ttt-v2-';
+  const PREFIX_QM = 'inf-ttt-qm-v3-';
+  const QM_SLOTS = 6;
   const ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' },
-    { urls: 'stun:stun4.l.google.com:19302' }
+    { urls: 'stun:stun3.l.google.com:19302' }
   ];
 
   let peer = null;
@@ -429,14 +610,14 @@ const Net = (() => {
   let pingTimer = null;
   let lastPongAt = 0;
 
+  let qmActive = false;
+  let qmMatched = false;
+  let qmFallbackTimer = null;
+  let qmProbeTimer = null;
+
   function myHandshakeInfo() {
     const p = Cloud.getProfile();
-    return {
-      name: p.name,
-      elo: p.elo,
-      skin: p.equippedSkin,
-      fx: p.equippedFx
-    };
+    return { name: p.name, elo: p.elo, skin: p.equippedSkin, fx: p.equippedFx };
   }
 
   function genCode() {
@@ -446,8 +627,17 @@ const Net = (() => {
     return out;
   }
 
+  function cancelQuickMatch() {
+    qmActive = false;
+    qmMatched = false;
+    clearTimeout(qmFallbackTimer);
+    clearTimeout(qmProbeTimer);
+    cleanup();
+  }
+
   function cleanup() {
     clearInterval(pingTimer);
+    clearTimeout(qmProbeTimer);
     pingTimer = null;
     if (conn) { try { conn.close(); } catch (_) {} conn = null; }
     if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
@@ -455,13 +645,13 @@ const Net = (() => {
 
   function ensurePeerJS() {
     if (typeof window.Peer === 'undefined') {
-      UI.toast('網路元件載入中，請確認網路連線');
+      UI.toast('網路模組載入中，請確認網路連線');
       return false;
     }
     return true;
   }
 
-  function bindConnection(c) {
+  function bindConnection(c, isQuickMatch = false) {
     conn = c;
     lastPongAt = Date.now();
 
@@ -469,8 +659,7 @@ const Net = (() => {
       UI.hideReconnect();
       UI.setNetStatus('ok', 'P2P 已連線');
       startHeartbeat();
-      // 雙方交換暱稱、ELO、造型與特效設定
-      send({ type: 'HELLO', profile: myHandshakeInfo() });
+      send({ type: 'HELLO', profile: myHandshakeInfo(), qm: isQuickMatch });
     });
 
     conn.on('data', handlePacket);
@@ -493,6 +682,7 @@ const Net = (() => {
 
   function handleDisconnect(msg) {
     clearInterval(pingTimer);
+    TurnTimer.stop();
     UI.setNetStatus('err', '已斷線');
     if (Game.mode === 'online' && document.getElementById('screen-game').classList.contains('active')) {
       UI.showReconnect(msg);
@@ -511,44 +701,53 @@ const Net = (() => {
       case 'PING':
         send({ type: 'PONG', ts: data.ts });
         break;
-
       case 'PONG':
         UI.updatePing(Math.max(1, Date.now() - data.ts));
         break;
-
       case 'HELLO': {
+        if (!isHost) break;
         const opp = data.profile || { name: '對手', elo: 1000, skin: 'classic', fx: 'spark' };
         const me = myHandshakeInfo();
-        if (isHost) {
-          Game.players.X = me;
-          Game.players.O = opp;
-          send({ type: 'START', players: Game.players });
-          startGame('online', 'X');
-        }
+        const useBlitz = data.qm ? true : document.getElementById('toggle-online-blitz').checked;
+        const useBlind = data.qm ? false : document.getElementById('toggle-online-blind').checked;
+        Game.players.X = me;
+        Game.players.O = opp;
+        send({ type: 'START', players: Game.players, blitz: useBlitz, blind: useBlind });
+        UI.closeModal('modal-quickmatch');
+        startGame('online', 'X', useBlitz, useBlind);
         break;
       }
-
       case 'START':
+        qmMatched = true;
+        qmActive = false;
+        clearTimeout(qmFallbackTimer);
         if (data.players) Game.players = data.players;
-        startGame('online', 'O');
+        UI.closeModal('modal-quickmatch');
+        startGame('online', 'O', Boolean(data.blitz), Boolean(data.blind));
         break;
-
       case 'MOVE':
         if (Game.gameOver || data.step !== Game.step + 1 || Game.turn === Game.myRole) return;
         executeMove(data.index);
         break;
-
-      case 'REMATCH_REQ':
-        Game.rematchPeer = true;
-        if (Game.rematchMe) {
-          nextRound();
-        } else {
-          UI.toast('對手想再來一局！');
-          const btn = document.getElementById('btn-play-again');
-          if (btn) btn.textContent = '⚡ 對手已準備・點此開局';
+      case 'EMOTE': {
+        const oppRole = Game.myRole === 'X' ? 'O' : 'X';
+        if (typeof data.text === 'string') UI.showEmote(oppRole, data.text.slice(0, 12));
+        break;
+      }
+      case 'TIMEOUT':
+        if (!Game.gameOver && (data.winner === 'X' || data.winner === 'O')) {
+          finishRound(data.winner, null, data.winner === Game.myRole ? '對手超時判負' : '時間耗盡判負');
         }
         break;
-
+      case 'REMATCH_REQ':
+        Game.rematchPeer = true;
+        if (Game.rematchMe) nextRound();
+        else {
+          UI.toast('對手想再來一局！');
+          const btn = document.getElementById('btn-play-again');
+          if (btn) btn.textContent = '對手已準備 · 點此開局';
+        }
+        break;
       case 'RESTART_NOW':
         Game.roundNum = data.roundNum || Game.roundNum + 1;
         resetRound();
@@ -559,21 +758,21 @@ const Net = (() => {
 
   function createRoom() {
     if (!ensurePeerJS()) return;
-    cleanup();
+    cancelQuickMatch();
     isHost = true;
     roomCode = genCode();
     UI.showWaitStep(roomCode, '正在註冊 4 碼房號...');
 
-    peer = new window.Peer(PREFIX + roomCode, { debug: 0, config: { iceServers: ICE_SERVERS } });
-    peer.on('open', () => UI.setWaitStatus('房間已就緒，等待對手加入...'));
+    peer = new window.Peer(PREFIX_ROOM + roomCode, { debug: 0, config: { iceServers: ICE_SERVERS } });
+    peer.on('open', () => UI.setWaitStatus('房間已就緒，等待朋友加入...'));
     peer.on('connection', (incoming) => {
       if (conn && conn.open) { incoming.close(); return; }
-      UI.setWaitStatus('對手已連線，正在同步資料...');
-      bindConnection(incoming);
+      UI.setWaitStatus('朋友已連線，同步設定中...');
+      bindConnection(incoming, false);
     });
     peer.on('error', (err) => {
       if (err.type === 'unavailable-id') createRoom();
-      else UI.setWaitStatus('建立失敗，請檢查網路狀態');
+      else UI.setWaitStatus('建立失敗，請確認網路狀態');
     });
   }
 
@@ -581,18 +780,132 @@ const Net = (() => {
     if (!ensurePeerJS()) return;
     const clean = code.trim().toUpperCase();
     if (clean.length !== 4) { UI.setJoinStatus('請輸入 4 碼房號'); return; }
-    cleanup();
+    cancelQuickMatch();
     isHost = false;
     roomCode = clean;
     UI.setJoinStatus(`正在連線至房間 ${roomCode}...`);
 
     peer = new window.Peer(undefined, { debug: 0, config: { iceServers: ICE_SERVERS } });
     peer.on('open', () => {
-      bindConnection(peer.connect(PREFIX + roomCode, { reliable: true }));
+      bindConnection(peer.connect(PREFIX_ROOM + roomCode, { reliable: true }), false);
     });
     peer.on('error', (err) => {
       UI.setJoinStatus(err.type === 'peer-unavailable' ? '找不到該房間，請確認房號' : '連線失敗，請稍後再試');
     });
+  }
+
+  function startQuickMatch() {
+    cancelQuickMatch();
+    UI.openModal('modal-quickmatch');
+    document.getElementById('qm-status').textContent = '正在配對相近段位對手...';
+    qmActive = true;
+    qmMatched = false;
+
+    qmFallbackTimer = setTimeout(() => {
+      if (!qmActive || qmMatched) return;
+      launchQuickBotMatch();
+    }, 3500);
+
+    if (typeof window.Peer === 'undefined') return;
+    probeQuickSlot(0);
+  }
+
+  function probeQuickSlot(slotIdx) {
+    if (!qmActive || qmMatched || slotIdx >= QM_SLOTS) return;
+    cleanup();
+    const slotId = PREFIX_QM + slotIdx;
+    isHost = true;
+    roomCode = `QM0${slotIdx + 1}`;
+
+    peer = new window.Peer(slotId, { debug: 0, config: { iceServers: ICE_SERVERS } });
+    peer.on('connection', (incoming) => {
+      if (qmMatched || (conn && conn.open)) {
+        incoming.on('open', () => {
+          incoming.send({ type: 'BUSY' });
+          setTimeout(() => { try { incoming.close(); } catch (_) {} }, 120);
+        });
+        return;
+      }
+      qmMatched = true;
+      qmActive = false;
+      clearTimeout(qmFallbackTimer);
+      isHost = true;
+      bindConnection(incoming, true);
+    });
+
+    peer.on('error', (err) => {
+      if (!qmActive || qmMatched) return;
+      if (err.type === 'unavailable-id') connectQuickSlot(slotIdx);
+    });
+  }
+
+  function connectQuickSlot(slotIdx) {
+    if (!qmActive || qmMatched) return;
+    cleanup();
+    isHost = false;
+    roomCode = `QM0${slotIdx + 1}`;
+    const slotId = PREFIX_QM + slotIdx;
+
+    peer = new window.Peer(undefined, { debug: 0, config: { iceServers: ICE_SERVERS } });
+    peer.on('open', () => {
+      if (!qmActive || qmMatched) return;
+      const c = peer.connect(slotId, { reliable: true });
+      let handled = false;
+
+      qmProbeTimer = setTimeout(() => {
+        if (!handled && qmActive && !qmMatched) probeQuickSlot(slotIdx + 1);
+      }, 1100);
+
+      c.on('open', () => {
+        if (!qmActive || qmMatched) { c.close(); return; }
+        c.on('data', (msg) => {
+          if (msg && msg.type === 'BUSY') {
+            handled = true;
+            clearTimeout(qmProbeTimer);
+            c.close();
+            probeQuickSlot(slotIdx + 1);
+            return;
+          }
+          handlePacket(msg);
+        });
+        conn = c;
+        lastPongAt = Date.now();
+        c.on('close', () => handleDisconnect('對手已離線'));
+        c.on('error', () => handleDisconnect('網路異常'));
+        startHeartbeat();
+        c.send({ type: 'HELLO', profile: myHandshakeInfo(), qm: true });
+      });
+
+      c.on('error', () => {
+        if (!handled && qmActive && !qmMatched) {
+          handled = true;
+          clearTimeout(qmProbeTimer);
+          probeQuickSlot(slotIdx + 1);
+        }
+      });
+    });
+  }
+
+  function launchQuickBotMatch() {
+    qmActive = false;
+    qmMatched = true;
+    clearTimeout(qmFallbackTimer);
+    cleanup();
+
+    const p = Cloud.getProfile();
+    const names = ['Kai_09', 'Momo', 'Lin.Z', 'Yuki', 'Ethan', 'Sora', 'Nora_tw', 'Leo.K', 'Hana', 'Ray_77', 'Chloe', 'Jayden', 'Toby', 'Mina'];
+    const botName = names[Math.floor(Math.random() * names.length)];
+    const botElo = Math.max(720, Math.min(2200, p.elo + Math.round((Math.random() - 0.5) * 150)));
+    const botSkin = SKINS[Math.floor(Math.random() * SKINS.length)].id;
+    const botFx = EFFECTS[Math.floor(Math.random() * EFFECTS.length)].id;
+
+    const myRole = Math.random() < 0.5 ? 'X' : 'O';
+    const oppRole = myRole === 'X' ? 'O' : 'X';
+    Game.players[myRole] = myHandshakeInfo();
+    Game.players[oppRole] = { name: botName, elo: botElo, skin: botSkin, fx: botFx };
+
+    UI.closeModal('modal-quickmatch');
+    startGame('quickbot', myRole, true, false);
   }
 
   function reconnect() {
@@ -601,18 +914,19 @@ const Net = (() => {
     if (isHost) createRoom(); else joinRoom(roomCode);
   }
 
-  return { createRoom, joinRoom, reconnect, send, cleanup, getRoomCode: () => roomCode };
+  return { createRoom, joinRoom, startQuickMatch, cancelQuickMatch, reconnect, send, cleanup, getRoomCode: () => roomCode };
 })();
 
 /* =================================================================
-   5. UI 渲染與商店 / 排行榜 / 帳號控制
+   7. UI 渲染、免費外觀工作室與排行榜
    ================================================================= */
 const UI = (() => {
   const boardEl = document.getElementById('board');
   const winSvg = document.getElementById('win-line-svg');
   const toastEl = document.getElementById('toast');
   let toastTimer = null;
-  let activeShopTab = 'skins';
+  let activeStyleTab = 'skins';
+  const emoteTimers = { X: null, O: null };
 
   function initBoardDOM() {
     boardEl.innerHTML = '';
@@ -620,7 +934,6 @@ const UI = (() => {
       const cell = document.createElement('div');
       cell.className = 'cell';
       cell.dataset.index = i;
-      // 使用 pointerdown 讓手機點擊落子零延遲
       cell.addEventListener('pointerdown', (e) => {
         if (e.button && e.button !== 0) return;
         handleCellClick(i);
@@ -641,127 +954,168 @@ const UI = (() => {
     ghost.className = 'vanish-ghost';
     ghost.innerHTML = renderPieceSVG(player, pInfo.skin);
     cell.appendChild(ghost);
-    setTimeout(() => ghost.remove(), 320);
+    setTimeout(() => ghost.remove(), 310);
 
     const pos = getCellCenter(index);
-    const skin = getSkin(pInfo.skin);
-    const color = player === 'X' ? skin.xColor : skin.oColor;
-    Particles.spawnEffect(pos.x, pos.y, color, pInfo.fx, 1.05);
+    Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), pInfo.fx, 1.05);
   }
 
-  function renderBoard() {
+  function flashBlockedCell(index) {
+    const cell = boardEl.children[index];
+    cell.classList.remove('blocked-shake');
+    void cell.offsetWidth; // 強制重播抖動動畫
+    cell.classList.add('blocked-shake');
+    setTimeout(() => cell.classList.remove('blocked-shake'), 300);
+  }
+
+  function scheduleBlindHide(index, expectedSkinKey) {
+    if (!Game.blind || Game.isReplaying) return;
+    const t = setTimeout(() => {
+      if (Game.gameOver || Game.isReplaying) return;
+      const cell = boardEl.children[index];
+      if (!cell || cell.dataset.skinKey !== expectedSkinKey) return;
+      const svg = cell.querySelector(':scope > .piece-svg');
+      if (svg) svg.classList.add('blind-hidden');
+    }, BLIND_DELAY_MS);
+    Game.blindTimers.push(t);
+  }
+
+  function renderBoard(queues = Game.queues, newlyPlacedIndex = -1) {
     const cells = boardEl.children;
+    boardEl.classList.toggle('revealed', Game.gameOver || Game.isReplaying);
+
     for (let i = 0; i < 9; i++) {
       const cell = cells[i];
-      const owner = Game.queues.X.includes(i) ? 'X' : (Game.queues.O.includes(i) ? 'O' : '');
-      const skinKey = owner ? `${owner}:${Game.players[owner].skin}` : '';
+      const owner = queues.X.includes(i) ? 'X' : (queues.O.includes(i) ? 'O' : '');
+      const skinKey = owner ? `${owner}:${Game.players[owner].skin}:${Game.step}` : '';
 
-      if (cell.dataset.skinKey !== skinKey) {
+      if (!owner) {
+        if (cell.dataset.owner) {
+          cell.dataset.owner = '';
+          cell.dataset.skinKey = '';
+          const old = cell.querySelector(':scope > .piece-svg');
+          if (old) old.remove();
+        }
+      } else if (cell.dataset.owner !== owner || i === newlyPlacedIndex) {
+        cell.dataset.owner = owner;
         cell.dataset.skinKey = skinKey;
         const old = cell.querySelector(':scope > .piece-svg');
         if (old) old.remove();
-        if (owner) cell.insertAdjacentHTML('beforeend', renderPieceSVG(owner, Game.players[owner].skin));
+        cell.insertAdjacentHTML('beforeend', renderPieceSVG(owner, Game.players[owner].skin));
+        if (i === newlyPlacedIndex) scheduleBlindHide(i, skinKey);
       }
+
       cell.classList.toggle('occupied', Boolean(owner));
     }
 
-    updateDots('dots-x', Game.queues.X.length, 'filled-x');
-    updateDots('dots-o', Game.queues.O.length, 'filled-o');
+    updateBars('dots-x', queues.X.length, 'filled-x');
+    updateBars('dots-o', queues.O.length, 'filled-o');
+
+    if (Game.isReplaying) return;
 
     document.getElementById('card-x').classList.toggle('active-x', !Game.gameOver && Game.turn === 'X');
     document.getElementById('card-o').classList.toggle('active-o', !Game.gameOver && Game.turn === 'O');
 
     const banner = document.getElementById('turn-banner');
     if (!Game.gameOver) {
-      if (Game.mode === 'online') {
+      if (Game.mode === 'online' || Game.mode === 'quickbot') {
         banner.textContent = Game.turn === Game.myRole
           ? `輪到你落子 (${Game.myRole})`
-          : `等待 ${Game.players[Game.turn].name} 落子...`;
+          : `等待 ${Game.players[Game.turn].name} 思考...`;
       } else if (Game.mode === 'ai') {
         banner.textContent = Game.turn === 'X' ? '輪到你落子 (X)' : 'AI 思考中...';
       } else {
-        banner.textContent = `輪到 ${Game.players[Game.turn].name} 落子`;
+        banner.textContent = `輪到 ${Game.players[Game.turn].name}`;
       }
     }
   }
 
-  function updateDots(id, count, cls) {
-    const dots = document.getElementById(id).children;
-    for (let i = 0; i < 3; i++) dots[i].classList.toggle(cls, i < count);
+  function updateBars(id, count, cls) {
+    const bars = document.getElementById(id).children;
+    for (let i = 0; i < 3; i++) bars[i].classList.toggle(cls, i < count);
   }
 
   function drawWinLine(line, winner) {
+    if (!line) return;
     const wrapRect = document.getElementById('board-wrap').getBoundingClientRect();
     const p1 = getCellCenter(line[0]);
     const p2 = getCellCenter(line[2]);
-    const skin = getSkin(Game.players[winner].skin);
-    const color = winner === 'X' ? skin.xColor : skin.oColor;
+    const color = resolvePieceColor(winner, Game.players[winner].skin);
 
     winSvg.innerHTML = `<line class="win-line-path"
       x1="${p1.x - wrapRect.left}" y1="${p1.y - wrapRect.top}"
       x2="${p2.x - wrapRect.left}" y2="${p2.y - wrapRect.top}"
-      stroke="${color}" style="filter:drop-shadow(0 0 10px ${color});" />`;
+      stroke="${color}" />`;
+  }
+
+  function showEmote(role, text) {
+    const el = document.getElementById(role === 'X' ? 'emote-x' : 'emote-o');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(emoteTimers[role]);
+    emoteTimers[role] = setTimeout(() => el.classList.remove('show'), 2100);
   }
 
   function renderProfileHUD(p, user) {
     document.body.dataset.theme = p.equippedTheme || 'midnight';
     const rank = getRankInfo(p.elo);
+    const streak = getStreak();
+
+    const avatarEl = document.getElementById('hud-avatar');
+    avatarEl.textContent = (p.name || 'P').trim().charAt(0).toUpperCase();
+    avatarEl.classList.toggle('hot', streak >= 2);
 
     document.getElementById('hud-name').textContent = p.name;
     const rankEl = document.getElementById('hud-rank');
     rankEl.textContent = rank.label;
     rankEl.style.color = rank.color;
     document.getElementById('hud-elo').textContent = `ELO ${p.elo}`;
-    document.getElementById('hud-coins').textContent = p.coins;
-    document.getElementById('shop-coins').textContent = p.coins;
+
+    const streakEl = document.getElementById('hud-streak');
+    streakEl.textContent = `${streak} 連勝`;
+    streakEl.classList.toggle('show', streak >= 2);
 
     const badge = document.getElementById('hud-cloud-badge');
     badge.textContent = user ? '雲端' : '本地';
     badge.classList.toggle('online', Boolean(user));
 
-    document.getElementById('daily-dot').classList.toggle('show', p.lastDaily !== todayKey());
+    // 同步大廳即時造型預覽方塊
+    document.getElementById('preview-x').innerHTML = renderPieceSVG('X', p.equippedSkin);
+    document.getElementById('preview-o').innerHTML = renderPieceSVG('O', p.equippedSkin);
 
-    // 若商店或帳號視窗正開著，即時更新內容
-    if (document.getElementById('modal-shop').classList.contains('open')) renderShop();
+    if (document.getElementById('modal-style').classList.contains('open')) renderStyleModal();
     if (document.getElementById('modal-account').classList.contains('open')) renderAccountModal();
   }
 
-  function renderShop(tab = activeShopTab) {
-    activeShopTab = tab;
-    document.querySelectorAll('.shop-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-    const grid = document.getElementById('shop-grid');
+  function renderStyleModal(tab = activeStyleTab) {
+    activeStyleTab = tab;
+    document.querySelectorAll('.style-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+    const grid = document.getElementById('style-grid');
     const p = Cloud.getProfile();
     const list = tab === 'skins' ? SKINS : (tab === 'effects' ? EFFECTS : THEMES);
-    const ownKey = tab === 'skins' ? 'ownedSkins' : (tab === 'effects' ? 'ownedFx' : 'ownedThemes');
     const eqKey = tab === 'skins' ? 'equippedSkin' : (tab === 'effects' ? 'equippedFx' : 'equippedTheme');
 
     grid.innerHTML = list.map(item => {
-      const owned = p[ownKey].includes(item.id);
       const equipped = p[eqKey] === item.id;
       let preview = '';
-      if (tab === 'skins') {
-        preview = `${renderPieceSVG('X', item.id)}${renderPieceSVG('O', item.id)}`;
-      } else if (tab === 'effects') {
-        preview = `<span style="font-size:1.8rem">${item.icon}</span>`;
-      } else {
-        preview = `<div class="theme-swatch" style="background:${item.swatch}"></div>`;
-      }
+      if (tab === 'skins') preview = `${renderPieceSVG('X', item.id)}${renderPieceSVG('O', item.id)}`;
+      else if (tab === 'effects') preview = renderEffectIcon(item.id);
+      else preview = `<div class="theme-swatch" style="background:${item.swatch}"></div>`;
 
-      const actionBtn = equipped
-        ? `<button class="btn btn-sm" disabled>已裝備</button>`
-        : owned
-          ? `<button class="btn btn-primary btn-sm" data-act="equip" data-id="${item.id}">裝備</button>`
-          : `<button class="btn btn-sm" data-act="buy" data-id="${item.id}">🪙 ${item.price}</button>`;
+      const selectBtn = equipped
+        ? `<button class="btn btn-sm" disabled>使用中</button>`
+        : `<button class="btn btn-primary btn-sm" data-act="select" data-id="${item.id}">套用</button>`;
 
-      const testBtn = tab === 'effects'
-        ? `<button class="btn btn-sm" data-act="demo" data-id="${item.id}">試看</button>`
+      const demoBtn = tab === 'effects'
+        ? `<button class="btn btn-sm" data-act="demo" data-id="${item.id}">預覽</button>`
         : '';
 
-      return `<div class="shop-item ${equipped ? 'equipped' : ''}">
-        <div class="shop-preview">${preview}</div>
-        <div class="shop-name">${item.name}</div>
-        <div class="shop-desc">${item.desc}</div>
-        <div class="shop-actions">${testBtn}${actionBtn}</div>
+      return `<div class="style-item ${equipped ? 'equipped' : ''}" data-card-id="${item.id}">
+        <div class="style-preview">${preview}</div>
+        <div class="style-name">${item.name}</div>
+        <div class="style-desc">${item.desc}</div>
+        <div class="style-actions">${demoBtn}${selectBtn}</div>
       </div>`;
     }).join('');
   }
@@ -779,16 +1133,16 @@ const UI = (() => {
         const rk = getRankInfo(r.elo);
         return `<div class="lb-row ${r.isMe ? 'me' : ''}">
           <div class="lb-left">
-            <span class="lb-rank">${i < 3 ? ['🥇','🥈','🥉'][i] : i + 1}</span>
+            <span class="lb-rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
             <div>
               <div>${escapeHTML(r.name)}</div>
-              <div style="font-size:0.7rem;color:${rk.color}">${rk.label}・${r.wins} 勝</div>
+              <div style="font-size:0.7rem;color:${rk.color}">${rk.label} · ${r.wins} 勝</div>
             </div>
           </div>
           <div class="lb-elo">${r.elo}</div>
         </div>`;
       }).join('');
-      hintEl.textContent = isCloud ? '顯示全球前 20 名玩家（依線上排位 ELO 排序）' : '目前為本地模式；設定 Firebase 後即顯示全球排行榜';
+      hintEl.textContent = isCloud ? '顯示全球前 20 名（依排位 ELO 排序）' : '本地模式中，登入雲端帳號即可參與全球排行';
     } catch (_) {
       listEl.innerHTML = '<div class="muted-center">讀取失敗，請確認網路連線</div>';
     }
@@ -802,12 +1156,12 @@ const UI = (() => {
     const rate = total ? Math.round((p.wins / total) * 100) : 0;
 
     document.getElementById('acc-status').textContent = user
-      ? `✅ 已登入雲端帳號：${user.email || user.displayName || 'Google 玩家'}`
-      : '📱 目前為本地訪客模式（資料存於本機瀏覽器）';
+      ? `雲端同步中 · ${user.email || user.displayName || 'Google 玩家'}`
+      : '本地訪客模式（資料暫存於此瀏覽器）';
 
     document.getElementById('acc-stats').innerHTML = `
       <div class="stat-box"><div class="stat-val">${p.elo}</div><div class="stat-lbl">ELO 積分</div></div>
-      <div class="stat-box"><div class="stat-val">${p.wins}</div><div class="stat-lbl">勝場數</div></div>
+      <div class="stat-box"><div class="stat-val">${p.wins}</div><div class="stat-lbl">總勝場</div></div>
       <div class="stat-box"><div class="stat-val">${rate}%</div><div class="stat-lbl">勝率</div></div>
     `;
 
@@ -815,8 +1169,8 @@ const UI = (() => {
     document.getElementById('acc-auth-section').style.display = (ready && !user) ? 'block' : 'none';
     document.getElementById('btn-logout').style.display = (ready && user) ? 'inline-flex' : 'none';
     document.getElementById('acc-cloud-tip').textContent = ready
-      ? (user ? '造型、金幣與積分將自動同步至所有裝置' : '登入後即可跨裝置同步造型與參與全球排行')
-      : '提示：於 cloud.js 填入 Firebase 設定即可開啟雲端帳號功能';
+      ? (user ? '造型偏好與 ELO 段位已自動同步至雲端' : '登入雲端帳號以跨裝置保存段位與參與全球排行')
+      : '尚未填入 Firebase 金鑰（於 cloud.js 設定即可開啟雲端）';
   }
 
   function escapeHTML(str) {
@@ -830,10 +1184,6 @@ const UI = (() => {
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
   }
 
-  function showScreen(id) {
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(id).classList.add('active');
-  }
   function openModal(id) { document.getElementById(id).classList.add('open'); }
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
@@ -841,19 +1191,24 @@ const UI = (() => {
     initBoardDOM,
     renderBoard,
     playVanishEffect,
+    flashBlockedCell,
     drawWinLine,
+    showEmote,
     clearWinLine: () => { winSvg.innerHTML = ''; },
     updateScores: () => {
       document.getElementById('score-x').textContent = Game.scores.X;
       document.getElementById('score-o').textContent = Game.scores.O;
     },
     renderProfileHUD,
-    renderShop,
+    renderStyleModal,
     openLeaderboard,
     renderAccountModal,
-    getActiveShopTab: () => activeShopTab,
+    getActiveStyleTab: () => activeStyleTab,
     getCellCenter,
-    showScreen,
+    showScreen: (id) => {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    },
     openModal,
     closeModal,
     toast,
@@ -889,29 +1244,46 @@ const UI = (() => {
 })();
 
 /* =================================================================
-   6. 遊戲流程控制
+   8. 遊戲流程、盲棋控制、重播與分享圖卡
    ================================================================= */
-function startGame(mode, myRole = 'X') {
+function clearBlindTimers() {
+  Game.blindTimers.forEach(t => clearTimeout(t));
+  Game.blindTimers = [];
+}
+
+function startGame(mode, myRole = 'X', blitz = false, blind = false) {
   Game.mode = mode;
   Game.myRole = myRole;
+  Game.blitz = blitz;
+  Game.blind = blind;
   Game.roundNum = 1;
   Game.scores = { X: 0, O: 0 };
 
   const p = Cloud.getProfile();
   const netBar = document.getElementById('net-bar');
+  const emoteBar = document.getElementById('emote-bar');
 
   if (mode === 'local') {
-    Game.players.X = { name: `${p.name} (X)`, elo: null, skin: p.equippedSkin, fx: p.equippedFx };
+    Game.players.X = { name: p.name, elo: null, skin: p.equippedSkin, fx: p.equippedFx };
     Game.players.O = { name: '玩家 O', elo: null, skin: p.equippedSkin, fx: p.equippedFx };
     netBar.classList.remove('visible');
+    emoteBar.classList.remove('visible');
   } else if (mode === 'ai') {
-    const diffLabel = { easy: 'AI・簡單', medium: 'AI・中等', hard: 'AI・困難' }[Game.aiDiff];
-    const aiSkin = Game.aiDiff === 'hard' ? 'void' : (Game.aiDiff === 'medium' ? 'cyber' : 'classic');
+    const diffLabel = { easy: 'AI · 簡單', medium: 'AI · 中等', hard: 'AI · 困難' }[Game.aiDiff];
+    const aiSkin = Game.aiDiff === 'hard' ? 'void' : (Game.aiDiff === 'medium' ? 'cyber' : 'zen');
     Game.players.X = { name: p.name, elo: p.elo, skin: p.equippedSkin, fx: p.equippedFx };
     Game.players.O = { name: diffLabel, elo: null, skin: aiSkin, fx: 'spark' };
     netBar.classList.remove('visible');
+    emoteBar.classList.remove('visible');
+  } else if (mode === 'quickbot') {
+    netBar.classList.add('visible');
+    emoteBar.classList.add('visible');
+    UI.setNetStatus('ok', '排位對戰中');
+    document.getElementById('net-ping').textContent = `${16 + Math.floor(Math.random() * 22)} ms`;
+    document.getElementById('net-room-pill').textContent = 'RANK';
   } else {
     netBar.classList.add('visible');
+    emoteBar.classList.add('visible');
     document.getElementById('net-room-pill').textContent = Net.getRoomCode();
   }
 
@@ -920,16 +1292,32 @@ function startGame(mode, myRole = 'X') {
   document.getElementById('elo-x').textContent = Game.players.X.elo ? `ELO ${Game.players.X.elo}` : '';
   document.getElementById('elo-o').textContent = Game.players.O.elo ? `ELO ${Game.players.O.elo}` : '';
 
+  const tags = [];
+  if (blitz) tags.push('<span class="mode-tag">6s 快棋</span>');
+  if (blind) tags.push('<span class="mode-tag blind">盲棋</span>');
+  document.getElementById('mode-tags').innerHTML = tags.join('');
+
   UI.hideReconnect();
   UI.updateScores();
+  UI.closeModal('modal-offline');
   UI.closeModal('modal-online');
+  UI.closeModal('modal-quickmatch');
   UI.showScreen('screen-game');
   resetRound();
 }
 
 function resetRound() {
+  stopReplay(false);
   clearTimeout(Game.aiTimer);
+  clearBlindTimers();
+  TurnTimer.stop();
+
   Game.queues = { X: [], O: [] };
+  Game.history = [];
+  Game.winLine = null;
+  Game.lastWinner = null;
+  Game.lastWinReason = '';
+  Game.lastEloDelta = 0;
   Game.turn = Game.roundNum % 2 === 1 ? 'X' : 'O';
   Game.step = 0;
   Game.gameOver = false;
@@ -941,8 +1329,9 @@ function resetRound() {
   UI.clearWinLine();
   UI.closeModal('modal-gameover');
   UI.renderBoard();
+  TurnTimer.start();
 
-  if (Game.mode === 'ai' && Game.turn === 'O') triggerAIMove();
+  if (isBotTurn()) triggerBotMove();
 }
 
 function nextRound() {
@@ -950,11 +1339,26 @@ function nextRound() {
   resetRound();
 }
 
+function isBotTurn() {
+  if (Game.mode === 'ai') return Game.turn === 'O';
+  if (Game.mode === 'quickbot') return Game.turn !== Game.myRole;
+  return false;
+}
+
 function handleCellClick(index) {
-  if (Game.gameOver || Game.isLocked) return;
-  if (Game.queues.X.includes(index) || Game.queues.O.includes(index)) return;
-  if (Game.mode === 'online' && Game.turn !== Game.myRole) return;
+  if (Game.gameOver || Game.isLocked || Game.isReplaying) return;
+  if ((Game.mode === 'online' || Game.mode === 'quickbot') && Game.turn !== Game.myRole) return;
   if (Game.mode === 'ai' && Game.turn !== 'X') return;
+
+  if (Game.queues.X.includes(index) || Game.queues.O.includes(index)) {
+    // 盲棋模式誤點已佔領的隱形格：給予微震與提示，不洩露是誰的棋
+    if (Game.blind) {
+      UI.flashBlockedCell(index);
+      SoundFX.playBlocked();
+      vibrate(25);
+    }
+    return;
+  }
 
   if (Game.mode === 'online') {
     Net.send({ type: 'MOVE', index, step: Game.step + 1 });
@@ -967,101 +1371,326 @@ function executeMove(index) {
   const player = Game.turn;
   const q = Game.queues[player];
   const pInfo = Game.players[player];
+  let vanishedIdx = null;
 
   if (q.length === 3) {
-    const removedIdx = q.shift();
-    UI.playVanishEffect(removedIdx, player);
+    vanishedIdx = q.shift();
+    UI.playVanishEffect(vanishedIdx, player);
     SoundFX.playVanish();
+    vibrate([12, 22, 12]);
+  } else {
+    vibrate(10);
   }
 
   q.push(index);
   Game.step += 1;
-  SoundFX.playPlace(player);
+  Game.history.push({ player, index, vanishedIdx });
+
+  const tense = Game.queues.X.length === 3 && Game.queues.O.length === 3;
+  SoundFX.playPlace(player, tense);
 
   const pos = UI.getCellCenter(index);
-  const skin = getSkin(pInfo.skin);
-  const color = player === 'X' ? skin.xColor : skin.oColor;
-  Particles.spawnEffect(pos.x, pos.y, color, pInfo.fx, 0.72);
+  Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), pInfo.fx, 0.72);
 
   const winLine = getWinningLine(q);
   if (winLine) {
-    Game.gameOver = true;
-    Game.scores[player] += 1;
-    UI.renderBoard();
-    UI.updateScores();
-    UI.drawWinLine(winLine, player);
-    SoundFX.playWin();
-    Particles.fireworks(color, pInfo.fx);
-    document.getElementById('turn-banner').textContent = `🎉 ${pInfo.name} 獲勝！`;
-
-    settleAndShowModal(player);
+    finishRound(player, winLine, `激戰 ${Game.step} 手連成一線`);
     return;
   }
 
   Game.turn = player === 'X' ? 'O' : 'X';
-  UI.renderBoard();
+  UI.renderBoard(Game.queues, index);
+  TurnTimer.start();
 
-  if (Game.mode === 'ai' && Game.turn === 'O') triggerAIMove();
+  if (isBotTurn()) triggerBotMove();
 }
 
-function triggerAIMove() {
+function triggerBotMove() {
   Game.isLocked = true;
   clearTimeout(Game.aiTimer);
+
+  const delay = Game.mode === 'quickbot'
+    ? 600 + Math.random() * 1200
+    : 340;
+
   Game.aiTimer = setTimeout(() => {
-    if (Game.gameOver || Game.mode !== 'ai') return;
-    const move = AI.chooseMove(Game.queues.X, Game.queues.O, Game.aiDiff);
+    if (Game.gameOver || !isBotTurn()) return;
+    const botRole = Game.turn;
+    const humanRole = botRole === 'X' ? 'O' : 'X';
+
+    let diff = Game.aiDiff;
+    if (Game.mode === 'quickbot') {
+      const botElo = Game.players[botRole].elo || 1000;
+      const r = Math.random();
+      if (botElo < 940) diff = r < 0.45 ? 'medium' : 'easy';
+      else if (botElo < 1160) diff = r < 0.38 ? 'hard' : 'medium';
+      else diff = r < 0.76 ? 'hard' : 'medium';
+    }
+
+    const move = AI.chooseMove(Game.queues[botRole], Game.queues[humanRole], diff);
     Game.isLocked = false;
     if (move !== -1) executeMove(move);
-  }, 340);
+  }, delay);
 }
 
-async function settleAndShowModal(winner) {
-  let rewardRes = { coinDelta: 0, eloDelta: 0 };
+async function finishRound(winner, winLine, reason) {
+  Game.gameOver = true;
+  Game.winLine = winLine;
+  Game.lastWinner = winner;
+  Game.lastWinReason = reason;
+  Game.scores[winner] += 1;
+  clearTimeout(Game.aiTimer);
+  clearBlindTimers();
+  TurnTimer.stop();
+
+  const pInfo = Game.players[winner];
+  const winColor = resolvePieceColor(winner, pInfo.skin);
+
+  UI.renderBoard();
+  UI.updateScores();
+  if (winLine) UI.drawWinLine(winLine, winner);
+
+  const wrap = document.getElementById('board-wrap');
+  wrap.classList.remove('win-shake');
+  void wrap.offsetWidth;
+  wrap.classList.add('win-shake');
+
+  SoundFX.playWin();
+  vibrate([18, 34, 34]);
+  Particles.fireworks(winColor, pInfo.fx);
+  document.getElementById('turn-banner').textContent = `${pInfo.name} 獲勝`;
+
   if (!Game.matchSettled) {
     Game.matchSettled = true;
     const oppRole = Game.myRole === 'X' ? 'O' : 'X';
     const didWin = Game.mode === 'local' ? true : (winner === Game.myRole);
-    rewardRes = await Cloud.recordMatch({
-      mode: Game.mode,
+
+    if (Game.mode !== 'local') {
+      setStreak(didWin ? getStreak() + 1 : 0);
+    }
+
+    const res = await Cloud.recordMatch({
+      mode: Game.mode === 'quickbot' ? 'online' : Game.mode,
       aiDiff: Game.aiDiff,
       didWin,
       oppElo: Game.players[oppRole].elo || 1000
     });
+    Game.lastEloDelta = res?.eloDelta || 0;
+    UI.renderProfileHUD(Cloud.getProfile(), Cloud.getUser());
   }
 
   setTimeout(() => {
-    if (!Game.gameOver) return;
-    const titleEl = document.getElementById('go-title');
-    const iconEl = document.getElementById('go-icon');
-    const scoreEl = document.getElementById('go-score');
-    const rewardsEl = document.getElementById('go-rewards');
-    const btnAgain = document.getElementById('btn-play-again');
+    if (Game.gameOver && !Game.isReplaying) openGameOverModal();
+  }, 680);
+}
 
-    btnAgain.disabled = false;
-    btnAgain.textContent = Game.rematchPeer ? '⚡ 對手已準備・點此開局' : '⚡ 再來一局';
+function openGameOverModal() {
+  const winner = Game.lastWinner;
+  if (!winner) return;
 
-    if (Game.mode === 'online' || Game.mode === 'ai') {
-      const iWon = winner === Game.myRole;
-      iconEl.textContent = iWon ? '🏆' : '💥';
-      titleEl.textContent = iWon ? '你贏得了勝利！' : '惜敗，再戰一局！';
-    } else {
-      iconEl.textContent = '🏆';
-      titleEl.textContent = `${Game.players[winner].name} 獲勝！`;
+  const badgeEl = document.getElementById('go-icon');
+  const titleEl = document.getElementById('go-title');
+  const subEl = document.getElementById('go-sub');
+  const scoreEl = document.getElementById('go-score');
+  const rewardsEl = document.getElementById('go-rewards');
+  const btnAgain = document.getElementById('btn-play-again');
+
+  btnAgain.disabled = false;
+  btnAgain.textContent = Game.rematchPeer ? '對手已準備 · 點此開局' : '再來一局';
+
+  if (Game.mode === 'local') {
+    badgeEl.textContent = 'MATCH POINT';
+    titleEl.textContent = `${Game.players[winner].name} 獲勝`;
+  } else {
+    const iWon = winner === Game.myRole;
+    badgeEl.textContent = iWon ? 'VICTORY' : 'DEFEAT';
+    titleEl.textContent = iWon ? '贏得勝利' : '惜敗，再戰一局';
+  }
+
+  titleEl.style.color = resolvePieceColor(winner, Game.players[winner].skin);
+  subEl.textContent = Game.lastWinReason;
+  scoreEl.textContent = `X ${Game.scores.X} — ${Game.scores.O} O`;
+
+  if (Game.lastEloDelta !== 0) {
+    const up = Game.lastEloDelta > 0;
+    rewardsEl.innerHTML = `<span class="reward-chip ${up ? 'elo-up' : 'elo-down'}">ELO ${up ? '+' : ''}${Game.lastEloDelta}</span>`;
+  } else {
+    rewardsEl.innerHTML = '';
+  }
+
+  document.getElementById('btn-replay').style.display = Game.history.length ? 'inline-flex' : 'none';
+  UI.openModal('modal-gameover');
+}
+
+/* 局末極速重播 */
+function startReplay() {
+  if (!Game.history.length) return;
+  stopReplay(false);
+  Game.isReplaying = true;
+  UI.closeModal('modal-gameover');
+  document.getElementById('replay-banner').classList.add('show');
+  UI.clearWinLine();
+
+  const tempQ = { X: [], O: [] };
+  UI.renderBoard(tempQ);
+
+  Game.history.forEach((step, idx) => {
+    const t = setTimeout(() => {
+      if (!Game.isReplaying) return;
+      document.getElementById('replay-step-text').textContent = `REPLAY · 第 ${idx + 1} / ${Game.history.length} 手`;
+      if (step.vanishedIdx !== null) {
+        tempQ[step.player].shift();
+        UI.playVanishEffect(step.vanishedIdx, step.player);
+        SoundFX.playVanish();
+      }
+      tempQ[step.player].push(step.index);
+      UI.renderBoard(tempQ, step.index);
+      SoundFX.playPlace(step.player, tempQ.X.length === 3 && tempQ.O.length === 3);
+    }, 280 + idx * 420);
+    Game.replayTimers.push(t);
+  });
+
+  const endTimer = setTimeout(() => {
+    if (!Game.isReplaying) return;
+    if (Game.winLine) UI.drawWinLine(Game.winLine, Game.lastWinner);
+    const doneTimer = setTimeout(() => stopReplay(true), 850);
+    Game.replayTimers.push(doneTimer);
+  }, 280 + Game.history.length * 420);
+  Game.replayTimers.push(endTimer);
+}
+
+function stopReplay(reopenModal = false) {
+  Game.replayTimers.forEach(t => clearTimeout(t));
+  Game.replayTimers = [];
+  if (!Game.isReplaying) return;
+  Game.isReplaying = false;
+  document.getElementById('replay-banner').classList.remove('show');
+  UI.renderBoard(Game.queues);
+  if (Game.winLine) UI.drawWinLine(Game.winLine, Game.lastWinner);
+  if (reopenModal && Game.gameOver) openGameOverModal();
+}
+
+/* 高解析戰績分享圖卡 */
+async function shareResultCard() {
+  const c = document.createElement('canvas');
+  c.width = 900;
+  c.height = 1120;
+  const ctx = c.getContext('2d');
+  const dark = ThemeMode.isDark();
+  const p = Cloud.getProfile();
+  const rk = getRankInfo(p.elo);
+  const iWon = Game.mode === 'local' ? true : (Game.lastWinner === Game.myRole);
+
+  ctx.fillStyle = dark ? '#090c14' : '#f5f6f8';
+  ctx.fillRect(0, 0, 900, 1120);
+
+  ctx.fillStyle = dark ? '#121826' : '#ffffff';
+  roundRect(ctx, 56, 56, 788, 1008, 42);
+  ctx.fill();
+
+  const tags = [];
+  if (Game.blitz) tags.push('6秒快棋');
+  if (Game.blind) tags.push('記憶盲棋');
+  const modeStr = tags.length ? tags.join(' · ') : '經典無提示';
+
+  ctx.fillStyle = dark ? '#94a3b8' : '#64748b';
+  ctx.font = '700 24px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`消失圈圈叉叉  ·  ${modeStr}`, 450, 134);
+
+  ctx.fillStyle = iWon ? '#0066ff' : '#ff2e55';
+  ctx.font = '900 76px -apple-system, sans-serif';
+  ctx.fillText(iWon ? 'VICTORY' : 'DEFEAT', 450, 232);
+
+  ctx.fillStyle = dark ? '#cbd5e1' : '#475569';
+  ctx.font = '600 28px -apple-system, sans-serif';
+  ctx.fillText(`${Game.lastWinReason}  ·  ${p.name}`, 450, 286);
+
+  const bx = 210, by = 345, bSize = 480, gap = 18;
+  const cellSize = (bSize - gap * 4) / 3;
+  ctx.fillStyle = dark ? '#0e1422' : '#e5e9f0';
+  roundRect(ctx, bx, by, bSize, bSize, 32);
+  ctx.fill();
+
+  const centers = [];
+  for (let i = 0; i < 9; i++) {
+    const col = i % 3, row = Math.floor(i / 3);
+    const x = bx + gap + col * (cellSize + gap);
+    const y = by + gap + row * (cellSize + gap);
+    const cx = x + cellSize / 2, cy = y + cellSize / 2;
+    centers.push({ cx, cy });
+
+    ctx.fillStyle = dark ? '#172033' : '#ffffff';
+    roundRect(ctx, x, y, cellSize, cellSize, 22);
+    ctx.fill();
+
+    if (Game.queues.X.includes(i)) {
+      ctx.strokeStyle = resolvePieceColor('X', Game.players.X.skin);
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 32, cy - 32); ctx.lineTo(cx + 32, cy + 32);
+      ctx.moveTo(cx + 32, cy - 32); ctx.lineTo(cx - 32, cy + 32);
+      ctx.stroke();
+    } else if (Game.queues.O.includes(i)) {
+      ctx.strokeStyle = resolvePieceColor('O', Game.players.O.skin);
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+      ctx.stroke();
     }
+  }
 
-    const winSkin = getSkin(Game.players[winner].skin);
-    titleEl.style.color = winner === 'X' ? winSkin.xColor : winSkin.oColor;
-    scoreEl.textContent = `目前戰績：X ${Game.scores.X} - ${Game.scores.O} O`;
+  if (Game.winLine) {
+    const p1 = centers[Game.winLine[0]];
+    const p2 = centers[Game.winLine[2]];
+    ctx.strokeStyle = resolvePieceColor(Game.lastWinner, Game.players[Game.lastWinner].skin);
+    ctx.lineWidth = 12;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p1.cx, p1.cy);
+    ctx.lineTo(p2.cx, p2.cy);
+    ctx.stroke();
+  }
 
-    const chips = [];
-    if (rewardRes.coinDelta > 0) chips.push(`<span class="reward-chip coin">+${rewardRes.coinDelta} 🪙</span>`);
-    if (rewardRes.eloDelta !== 0) {
-      const up = rewardRes.eloDelta > 0;
-      chips.push(`<span class="reward-chip ${up ? 'elo-up' : 'elo-down'}">ELO ${up ? '+' : ''}${rewardRes.eloDelta}</span>`);
+  ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+  ctx.font = '800 34px -apple-system, sans-serif';
+  const streak = getStreak();
+  ctx.fillText(`${rk.label} · ELO ${p.elo}${streak >= 2 ? ` · ${streak}連勝` : ''}`, 450, 916);
+
+  ctx.fillStyle = dark ? '#94a3b8' : '#64748b';
+  ctx.font = '600 24px ui-monospace, monospace';
+  ctx.fillText(`${location.host}${location.pathname}`.replace(/\/$/, ''), 450, 978);
+
+  const shareText = `我在「消失圈圈叉叉（${modeStr}）」${iWon ? `激戰 ${Game.step} 手獲勝` : `打了 ${Game.step} 手`}，敢不敢來單挑：${location.origin}${location.pathname}`;
+
+  c.toBlob(async (blob) => {
+    if (!blob) return;
+    const file = new File([blob], 'infinite-ttt.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: '消失圈圈叉叉', text: shareText });
+        return;
+      } catch (_) {}
     }
-    rewardsEl.innerHTML = chips.join('');
-    UI.openModal('modal-gameover');
-  }, 620);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'infinite-ttt.png';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    copyText(shareText, '已下載戰績圖卡並複製分享文字！');
+  }, 'image/png');
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 function copyText(text, msg) {
@@ -1083,142 +1712,113 @@ function fallbackCopy(text, msg) {
 }
 
 /* =================================================================
-   7. 事件綁定與啟動
+   9. 事件綁定與啟動
    ================================================================= */
 UI.initBoardDOM();
 Cloud.subscribe((p, u) => UI.renderProfileHUD(p, u));
 Cloud.init();
 
-document.getElementById('btn-sound').addEventListener('click', (e) => {
-  e.currentTarget.textContent = SoundFX.toggle() ? '🔊' : '🔇';
+document.getElementById('btn-theme-mode').addEventListener('click', () => {
+  SoundFX.playClick();
+  ThemeMode.toggle();
 });
-
+document.getElementById('btn-sound').addEventListener('click', () => SoundFX.toggle());
 document.getElementById('btn-rules').addEventListener('click', () => { SoundFX.playClick(); UI.openModal('modal-rules'); });
 document.getElementById('btn-close-rules').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-rules'); });
 
-// 每日簽到
-document.getElementById('btn-daily').addEventListener('click', async () => {
-  try {
-    const res = await Cloud.claimDaily();
-    if (res.ok) {
-      SoundFX.playCoin();
-      UI.toast(`簽到成功！獲得 +${res.coins} 🪙`);
-    } else {
-      SoundFX.playClick();
-      UI.toast(res.msg);
-    }
-  } catch (_) {
-    UI.toast('簽到失敗，請稍後再試');
-  }
-});
-
-// 造型商店
-document.getElementById('btn-shop').addEventListener('click', () => {
+// 外觀造型工作室（點底部按鈕或大廳預覽方塊皆可開啟）
+function openStyleStudio() {
   SoundFX.playClick();
-  UI.renderShop('skins');
-  UI.openModal('modal-shop');
+  UI.renderStyleModal('skins');
+  UI.openModal('modal-style');
+}
+document.getElementById('btn-style').addEventListener('click', openStyleStudio);
+document.getElementById('hero-preview').addEventListener('click', openStyleStudio);
+document.getElementById('btn-close-style').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-style'); });
+
+document.querySelectorAll('.style-tab').forEach(tab => {
+  tab.addEventListener('click', () => { SoundFX.playClick(); UI.renderStyleModal(tab.dataset.tab); });
 });
-document.getElementById('btn-close-shop').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-shop'); });
 
-document.querySelectorAll('.shop-tab').forEach(tab => {
-  tab.addEventListener('click', () => {
-    SoundFX.playClick();
-    UI.renderShop(tab.dataset.tab);
-  });
-});
-
-document.getElementById('shop-grid').addEventListener('click', async (e) => {
-  const btn = e.target.closest('button[data-act]');
-  if (!btn) return;
-  const act = btn.dataset.act;
-  const id = btn.dataset.id;
-  const tab = UI.getActiveShopTab();
-
-  if (act === 'demo') {
+document.getElementById('style-grid').addEventListener('click', async (e) => {
+  const demoBtn = e.target.closest('button[data-act="demo"]');
+  if (demoBtn) {
     SoundFX.playVanish();
-    const rect = btn.getBoundingClientRect();
-    Particles.spawnEffect(rect.left + rect.width / 2, rect.top, '#00f0ff', id, 1.15);
+    const rect = demoBtn.getBoundingClientRect();
+    Particles.spawnEffect(rect.left + rect.width / 2, rect.top, '#0066ff', demoBtn.dataset.id, 1.2);
     return;
   }
 
+  const card = e.target.closest('.style-item');
+  if (!card) return;
+  const id = card.dataset.cardId;
+  const tab = UI.getActiveStyleTab();
+
   try {
-    if (act === 'buy') {
-      const item = await Cloud.buyItem(tab, id);
-      SoundFX.playCoin();
-      UI.toast(`已購買並裝備「${item.name}」`);
-    } else if (act === 'equip') {
-      const item = await Cloud.equipItem(tab, id);
-      SoundFX.playClick();
-      UI.toast(`已裝備「${item.name}」`);
-    }
+    // 全部商品 price = 0，直接透過既有 Cloud.buyItem 免費解鎖並同步裝備
+    const item = await Cloud.buyItem(tab, id);
+    SoundFX.playClick();
+    UI.toast(`已套用「${item.name}」`);
   } catch (err) {
-    UI.toast(err.message || '操作失敗');
+    UI.toast(err.message || '切換失敗');
   }
 });
 
 // 排行榜
-document.getElementById('btn-leaderboard').addEventListener('click', () => {
-  SoundFX.playClick();
-  UI.openLeaderboard();
-});
+document.getElementById('btn-leaderboard').addEventListener('click', () => { SoundFX.playClick(); UI.openLeaderboard(); });
 document.getElementById('btn-close-lb').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-leaderboard'); });
 
 // 帳號檔案
-function openAccount() {
-  SoundFX.playClick();
-  UI.renderAccountModal();
-  UI.openModal('modal-account');
-}
-document.getElementById('btn-account').addEventListener('click', openAccount);
-document.getElementById('profile-bar').addEventListener('click', openAccount);
+document.getElementById('profile-bar').addEventListener('click', () => { SoundFX.playClick(); UI.renderAccountModal(); UI.openModal('modal-account'); });
 document.getElementById('btn-close-acc').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-account'); });
-
 document.getElementById('btn-save-name').addEventListener('click', async () => {
-  try {
-    await Cloud.updateNickname(document.getElementById('acc-name-input').value);
-    SoundFX.playClick();
-    UI.toast('暱稱已更新');
-  } catch (e) { UI.toast(e.message); }
+  try { await Cloud.updateNickname(document.getElementById('acc-name-input').value); SoundFX.playClick(); UI.toast('暱稱已更新'); }
+  catch (e) { UI.toast(e.message); }
 });
-
 document.getElementById('btn-google-login').addEventListener('click', async () => {
-  try {
-    await Cloud.loginGoogle();
-    UI.toast('Google 登入成功！');
-  } catch (e) { UI.toast(`登入失敗：${e.code || e.message}`); }
+  try { await Cloud.loginGoogle(); UI.toast('Google 登入成功！'); }
+  catch (e) { UI.toast(`登入失敗：${e.code || e.message}`); }
 });
-
 document.getElementById('btn-email-login').addEventListener('click', async () => {
-  try {
-    await Cloud.loginEmail(document.getElementById('acc-email').value, document.getElementById('acc-pass').value);
-    UI.toast('登入成功！');
-  } catch (e) { UI.toast('帳號或密碼錯誤'); }
+  try { await Cloud.loginEmail(document.getElementById('acc-email').value, document.getElementById('acc-pass').value); UI.toast('登入成功！'); }
+  catch (_) { UI.toast('帳號或密碼錯誤'); }
 });
-
 document.getElementById('btn-email-reg').addEventListener('click', async () => {
-  try {
-    await Cloud.registerEmail(document.getElementById('acc-email').value, document.getElementById('acc-pass').value);
-    UI.toast('註冊並登入成功！');
-  } catch (e) { UI.toast('註冊失敗（密碼至少 6 碼或信箱已註冊）'); }
+  try { await Cloud.registerEmail(document.getElementById('acc-email').value, document.getElementById('acc-pass').value); UI.toast('註冊並登入成功！'); }
+  catch (_) { UI.toast('註冊失敗（密碼至少 6 碼或信箱已註冊）'); }
 });
-
 document.getElementById('btn-logout').addEventListener('click', async () => {
   await Cloud.logout();
   UI.toast('已登出雲端帳號');
 });
 
-// 遊戲模式按鈕
-document.getElementById('btn-mode-local').addEventListener('click', () => { SoundFX.playClick(); startGame('local', 'X'); });
+// 大廳模式按鈕
+document.getElementById('btn-quick-match').addEventListener('click', () => { SoundFX.playClick(); Net.startQuickMatch(); });
+document.getElementById('btn-cancel-qm').addEventListener('click', () => { SoundFX.playClick(); Net.cancelQuickMatch(); UI.closeModal('modal-quickmatch'); });
+
+document.getElementById('btn-mode-offline').addEventListener('click', () => { SoundFX.playClick(); UI.openModal('modal-offline'); });
+document.getElementById('btn-close-offline').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-offline'); });
+document.getElementById('btn-start-local').addEventListener('click', () => {
+  SoundFX.playClick();
+  startGame(
+    'local', 'X',
+    document.getElementById('toggle-offline-blitz').checked,
+    document.getElementById('toggle-offline-blind').checked
+  );
+});
 document.querySelectorAll('.diff-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     SoundFX.playClick();
     Game.aiDiff = btn.dataset.diff;
-    startGame('ai', 'X');
+    startGame(
+      'ai', 'X',
+      document.getElementById('toggle-offline-blitz').checked,
+      document.getElementById('toggle-offline-blind').checked
+    );
   });
 });
 
-// 線上配對
-document.getElementById('btn-mode-online').addEventListener('click', () => {
+document.getElementById('btn-mode-friend').addEventListener('click', () => {
   SoundFX.playClick();
   UI.resetOnlineModal();
   UI.openModal('modal-online');
@@ -1230,11 +1830,36 @@ document.getElementById('btn-copy-link').addEventListener('click', () => {
   SoundFX.playClick();
   copyText(`${location.origin}${location.pathname}?room=${Net.getRoomCode()}`, '已複製邀請連結！');
 });
-document.getElementById('net-room-pill').addEventListener('click', () => copyText(Net.getRoomCode(), `已複製房號：${Net.getRoomCode()}`));
+document.getElementById('net-room-pill').addEventListener('click', () => {
+  if (Game.mode === 'online') copyText(Net.getRoomCode(), `已複製房號：${Net.getRoomCode()}`);
+});
 document.getElementById('btn-close-online').addEventListener('click', () => { SoundFX.playClick(); Net.cleanup(); UI.closeModal('modal-online'); });
 document.getElementById('btn-reconnect').addEventListener('click', () => { SoundFX.playClick(); Net.reconnect(); });
 
-// 遊戲中控制
+// 局內互動短語氣泡
+document.getElementById('emote-bar').addEventListener('click', (e) => {
+  const btn = e.target.closest('.emote-chip');
+  if (!btn) return;
+  const now = Date.now();
+  if (now - Game.lastEmoteAt < 1400) return;
+  Game.lastEmoteAt = now;
+
+  const text = btn.dataset.msg;
+  SoundFX.playClick();
+  UI.showEmote(Game.myRole, text);
+
+  if (Game.mode === 'online') {
+    Net.send({ type: 'EMOTE', text });
+  } else if (Game.mode === 'quickbot' && Math.random() < 0.55) {
+    const replies = ['漂亮一手', '好險！', '哈哈', '來吧！'];
+    const oppRole = Game.myRole === 'X' ? 'O' : 'X';
+    setTimeout(() => {
+      if (Game.mode === 'quickbot') UI.showEmote(oppRole, replies[Math.floor(Math.random() * replies.length)]);
+    }, 900 + Math.random() * 600);
+  }
+});
+
+// 對戰內與結算操作
 document.getElementById('btn-restart').addEventListener('click', () => {
   SoundFX.playClick();
   if (Game.mode === 'online') {
@@ -1249,13 +1874,20 @@ document.getElementById('btn-restart').addEventListener('click', () => {
 
 function backToLobby() {
   SoundFX.playClick();
+  stopReplay(false);
   clearTimeout(Game.aiTimer);
-  if (Game.mode === 'online') Net.cleanup();
+  clearBlindTimers();
+  TurnTimer.stop();
+  Net.cancelQuickMatch();
   UI.closeModal('modal-gameover');
   UI.showScreen('screen-lobby');
 }
 document.getElementById('btn-back-lobby').addEventListener('click', backToLobby);
 document.getElementById('btn-go-lobby').addEventListener('click', backToLobby);
+
+document.getElementById('btn-replay').addEventListener('click', () => { SoundFX.playClick(); startReplay(); });
+document.getElementById('btn-stop-replay').addEventListener('click', () => { SoundFX.playClick(); stopReplay(true); });
+document.getElementById('btn-share-card').addEventListener('click', () => { SoundFX.playClick(); shareResultCard(); });
 
 document.getElementById('btn-play-again').addEventListener('click', (e) => {
   SoundFX.playClick();
@@ -1265,8 +1897,12 @@ document.getElementById('btn-play-again').addEventListener('click', (e) => {
     if (Game.rematchPeer) nextRound();
     else {
       e.currentTarget.disabled = true;
-      e.currentTarget.textContent = '⏳ 等待對手確認...';
+      e.currentTarget.textContent = '等待對手確認...';
     }
+  } else if (Game.mode === 'quickbot') {
+    e.currentTarget.disabled = true;
+    e.currentTarget.textContent = '等待對手確認...';
+    setTimeout(() => { if (Game.gameOver && Game.mode === 'quickbot') nextRound(); }, 720);
   } else {
     nextRound();
   }
