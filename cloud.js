@@ -1,26 +1,26 @@
 /* =================================================================
-   雲端帳號、交易式背包同步、排行榜 + 本地訪客無縫降級
-   =================================================================
-   要啟用雲端帳號與全球排行榜時，請將 Firebase 專案設定貼到下方即可。
-   若留空，遊戲會自動以「本地訪客模式」完整運行所有造型與金幣功能。
+   雲端帳號、免費外觀同步（含大頭照與頭像框）、無限分頁全球排行榜
    ================================================================= */
-import { SKINS, EFFECTS, THEMES, REWARDS, calcEloDelta, todayKey } from './catalog.js';
+import { SKINS, EFFECTS, THEMES, FRAMES, REWARDS, calcEloDelta } from './catalog.js';
 
+// ⚠️ 請將你原本 cloud.js 裡已填好的 6 行 Firebase 金鑰貼回這裡
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDKhsEig3W2IPNCCFR9BH09zPH7d1j191Y",
-  authDomain: "ooxx-6110a.firebaseapp.com",
-  projectId: "ooxx-6110a",
-  storageBucket: "ooxx-6110a.firebasestorage.app",
-  messagingSenderId: "1028717778465",
-  appId: "1:1028717778465:web:4bad736c24ff107f17b560",
-  measurementId: "G-SEPEFPFR4D"
+authDomain: "ooxx-6110a.firebaseapp.com",
+projectId: "ooxx-6110a",
+storageBucket: "ooxx-6110a.firebasestorage.app",
+messagingSenderId: "1028717778465",
+appId: "1:1028717778465:web:4bad736c24ff107f17b560",
+measurementId: "G-SEPEFPFR4D"
 };
 
-const LOCAL_KEY = 'inf_ttt_profile_v2';
+const LOCAL_KEY = 'inf_ttt_profile_v4';
+const LB_PAGE_SIZE = 30;
 
-function createDefaultProfile(name = '') {
+function createDefaultProfile(name = '', avatar = '') {
   return {
     name: name || `玩家${Math.floor(1000 + Math.random() * 9000)}`,
+    avatar: avatar || '',
     coins: 100,
     elo: 1000,
     wins: 0,
@@ -29,15 +29,16 @@ function createDefaultProfile(name = '') {
     ownedFx: ['spark'],
     ownedThemes: ['midnight'],
     equippedSkin: 'classic',
-    equippedFx: 'spark',
+    equippedFx: 'confetti',
     equippedTheme: 'midnight',
+    equippedFrame: 'none',
     lastDaily: ''
   };
 }
 
 function loadLocalProfile() {
   try {
-    const raw = localStorage.getItem(LOCAL_KEY);
+    const raw = localStorage.getItem(LOCAL_KEY) || localStorage.getItem('inf_ttt_profile_v2');
     if (!raw) return createDefaultProfile();
     return { ...createDefaultProfile(), ...JSON.parse(raw) };
   } catch (_) {
@@ -51,9 +52,11 @@ function saveLocalProfile(p) {
 
 export const Cloud = (() => {
   const hasConfig = Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
-  let fb = null; // 動態載入的 Firebase 模組與實例
+  let fb = null;
   let user = null;
   let profile = loadLocalProfile();
+  let lbLastDoc = null;
+  let lbLoadedCount = 0;
   const listeners = new Set();
 
   function notify() {
@@ -107,7 +110,10 @@ export const Cloud = (() => {
       profile = { ...createDefaultProfile(), ...snap.data() };
     } else {
       const baseName = (u.displayName || u.email?.split('@')[0] || '新玩家').slice(0, 12);
-      const fresh = { ...createDefaultProfile(baseName), lastEarnAt: null };
+      const fresh = {
+        ...createDefaultProfile(baseName, u.photoURL || ''),
+        lastEarnAt: null
+      };
       await setDoc(ref, fresh);
       profile = fresh;
     }
@@ -153,80 +159,31 @@ export const Cloud = (() => {
     notify();
   }
 
-  async function claimDaily() {
-    const today = todayKey();
-    if (profile.lastDaily === today) {
-      return { ok: false, msg: '今天已經簽到過囉！' };
+  async function updateAvatar(dataUrl) {
+    if (dataUrl && dataUrl.length > 60000) {
+      throw new Error('照片檔案過大，請換一張圖片');
     }
+    profile = { ...profile, avatar: dataUrl || '' };
     if (isLoggedIn()) {
-      const { doc, runTransaction, serverTimestamp } = fb.fsMod;
-      const ref = doc(fb.db, 'users', user.uid);
-      await runTransaction(fb.db, async (tx) => {
-        const snap = await tx.get(ref);
-        const cur = snap.data();
-        if (cur.lastDaily === today) throw new Error('ALREADY_CLAIMED');
-        const nextCoins = (cur.coins || 0) + REWARDS.DAILY_COINS;
-        tx.update(ref, {
-          coins: nextCoins,
-          lastDaily: today,
-          lastEarnAt: serverTimestamp()
-        });
-        profile = { ...profile, coins: nextCoins, lastDaily: today };
-      });
+      const { doc, updateDoc } = fb.fsMod;
+      await updateDoc(doc(fb.db, 'users', user.uid), { avatar: profile.avatar });
     } else {
-      profile = { ...profile, coins: profile.coins + REWARDS.DAILY_COINS, lastDaily: today };
       saveLocalProfile(profile);
     }
     notify();
-    return { ok: true, coins: REWARDS.DAILY_COINS };
   }
 
-  function resolveCatalog(type, id) {
-    if (type === 'skins') return { item: SKINS.find(x => x.id === id), ownKey: 'ownedSkins', eqKey: 'equippedSkin' };
-    if (type === 'effects') return { item: EFFECTS.find(x => x.id === id), ownKey: 'ownedFx', eqKey: 'equippedFx' };
-    return { item: THEMES.find(x => x.id === id), ownKey: 'ownedThemes', eqKey: 'equippedTheme' };
+  function resolveStyle(type, id) {
+    if (type === 'skins')   return { item: SKINS.find(x => x.id === id),   eqKey: 'equippedSkin' };
+    if (type === 'effects') return { item: EFFECTS.find(x => x.id === id), eqKey: 'equippedFx' };
+    if (type === 'themes')  return { item: THEMES.find(x => x.id === id),  eqKey: 'equippedTheme' };
+    return { item: FRAMES.find(x => x.id === id), eqKey: 'equippedFrame' };
   }
 
-  async function buyItem(type, id) {
-    const { item, ownKey, eqKey } = resolveCatalog(type, id);
-    if (!item) throw new Error('找不到此商品');
-    if (profile[ownKey].includes(id)) return equipItem(type, id);
-    if (profile.coins < item.price) throw new Error('金幣不足');
-
-    if (isLoggedIn()) {
-      const { doc, runTransaction } = fb.fsMod;
-      const ref = doc(fb.db, 'users', user.uid);
-      await runTransaction(fb.db, async (tx) => {
-        const snap = await tx.get(ref);
-        const cur = snap.data();
-        const owned = cur[ownKey] || [];
-        if (owned.includes(id)) return;
-        if ((cur.coins || 0) < item.price) throw new Error('金幣不足');
-        const nextOwned = [...owned, id];
-        const nextCoins = cur.coins - item.price;
-        tx.update(ref, {
-          coins: nextCoins,
-          [ownKey]: nextOwned,
-          [eqKey]: id
-        });
-        profile = { ...profile, coins: nextCoins, [ownKey]: nextOwned, [eqKey]: id };
-      });
-    } else {
-      profile = {
-        ...profile,
-        coins: profile.coins - item.price,
-        [ownKey]: [...profile[ownKey], id],
-        [eqKey]: id
-      };
-      saveLocalProfile(profile);
-    }
-    notify();
-    return item;
-  }
-
-  async function equipItem(type, id) {
-    const { item, ownKey, eqKey } = resolveCatalog(type, id);
-    if (!item || !profile[ownKey].includes(id)) throw new Error('尚未擁有此項目');
+  /** 全外觀免費即時切換並同步雲端 */
+  async function equipStyle(type, id) {
+    const { item, eqKey } = resolveStyle(type, id);
+    if (!item) throw new Error('找不到此項目');
     profile = { ...profile, [eqKey]: id };
     if (isLoggedIn()) {
       const { doc, updateDoc } = fb.fsMod;
@@ -238,55 +195,45 @@ export const Cloud = (() => {
     return item;
   }
 
-  /** 對戰結算（發放金幣、更新勝敗與線上 ELO） */
-  async function recordMatch({ mode, aiDiff, didWin, oppElo = 1000 }) {
-    let coinDelta = 0;
+  /** 對戰結算（更新勝敗場與線上排位 ELO） */
+  async function recordMatch({ mode, didWin, oppElo = 1000 }) {
     let eloDelta = 0;
     let winAdd = 0;
     let lossAdd = 0;
 
-    if (mode === 'local') {
-      coinDelta = REWARDS.LOCAL_WIN;
-    } else if (mode === 'ai') {
-      coinDelta = didWin ? (REWARDS.AI_WIN[aiDiff] || 15) : REWARDS.AI_LOSS;
+    if (mode === 'ai') {
       if (didWin) winAdd = 1; else lossAdd = 1;
     } else if (mode === 'online') {
-      coinDelta = didWin ? REWARDS.ONLINE_WIN : REWARDS.ONLINE_LOSS;
       eloDelta = calcEloDelta(profile.elo, oppElo, didWin);
       if (didWin) winAdd = 1; else lossAdd = 1;
+    }
+
+    if (winAdd === 0 && lossAdd === 0 && eloDelta === 0) {
+      return { eloDelta: 0 };
     }
 
     const nextElo = Math.max(100, Math.min(3500, profile.elo + eloDelta));
 
     if (isLoggedIn()) {
       try {
-        const { doc, runTransaction, serverTimestamp } = fb.fsMod;
+        const { doc, runTransaction } = fb.fsMod;
         const ref = doc(fb.db, 'users', user.uid);
         await runTransaction(fb.db, async (tx) => {
           const snap = await tx.get(ref);
           const cur = snap.data();
-          const newCoins = (cur.coins || 0) + coinDelta;
           const newElo = Math.max(100, Math.min(3500, (cur.elo || 1000) + eloDelta));
           const newWins = (cur.wins || 0) + winAdd;
           const newLosses = (cur.losses || 0) + lossAdd;
-          tx.update(ref, {
-            coins: newCoins,
-            elo: newElo,
-            wins: newWins,
-            losses: newLosses,
-            lastEarnAt: serverTimestamp()
-          });
-          profile = { ...profile, coins: newCoins, elo: newElo, wins: newWins, losses: newLosses };
+          tx.update(ref, { elo: newElo, wins: newWins, losses: newLosses });
+          profile = { ...profile, elo: newElo, wins: newWins, losses: newLosses };
         });
       } catch (e) {
-        // 若連續對戰觸發 5 秒防洗幣冷卻，不中斷遊玩體驗
-        console.warn('結算寫入略過（可能觸發防刷冷卻）:', e);
-        return { coinDelta: 0, eloDelta: 0, throttled: true };
+        console.warn('雲端戰績寫入失敗:', e);
+        return { eloDelta: 0 };
       }
     } else {
       profile = {
         ...profile,
-        coins: profile.coins + coinDelta,
         elo: nextElo,
         wins: profile.wins + winAdd,
         losses: profile.losses + lossAdd
@@ -295,31 +242,77 @@ export const Cloud = (() => {
     }
 
     notify();
-    return { coinDelta, eloDelta, throttled: false };
+    return { eloDelta };
   }
 
-  async function fetchLeaderboard() {
+  /** 查詢全球排行榜（每次載入 30 名，支援無限往後翻頁與查詢自己的精準排名） */
+  async function fetchLeaderboard(reset = true) {
     if (!fb) {
       return {
         isCloud: false,
-        rows: [{ id: 'me', name: profile.name, elo: profile.elo, wins: profile.wins, isMe: true }]
+        rows: [{
+          id: 'me',
+          rank: 1,
+          name: profile.name,
+          avatar: profile.avatar || '',
+          frame: profile.equippedFrame || 'none',
+          elo: profile.elo,
+          wins: profile.wins,
+          isMe: true
+        }],
+        myRank: 1,
+        hasMore: false
       };
     }
-    const { collection, query, orderBy, limit, getDocs } = fb.fsMod;
-    const q = query(collection(fb.db, 'users'), orderBy('elo', 'desc'), limit(20));
-    const snap = await getDocs(q);
+
+    const { collection, query, orderBy, limit, startAfter, getDocs, where, getCountFromServer } = fb.fsMod;
+    const colRef = collection(fb.db, 'users');
+
+    if (reset) {
+      lbLastDoc = null;
+      lbLoadedCount = 0;
+    }
+
+    const constraints = [orderBy('elo', 'desc'), limit(LB_PAGE_SIZE)];
+    if (!reset && lbLastDoc) constraints.splice(1, 0, startAfter(lbLastDoc));
+
+    const snap = await getDocs(query(colRef, ...constraints));
     const rows = [];
-    snap.forEach(d => {
+    snap.docs.forEach((d, idx) => {
       const data = d.data();
       rows.push({
         id: d.id,
+        rank: lbLoadedCount + idx + 1,
         name: data.name || '匿名玩家',
+        avatar: data.avatar || '',
+        frame: data.equippedFrame || 'none',
         elo: data.elo || 1000,
         wins: data.wins || 0,
         isMe: Boolean(user && d.id === user.uid)
       });
     });
-    return { isCloud: true, rows };
+
+    lbLoadedCount += rows.length;
+    lbLastDoc = snap.docs[snap.docs.length - 1] || lbLastDoc;
+
+    // 僅在第一次載入時查詢自己在全球的精準名次
+    let myRank = null;
+    if (reset && user) {
+      try {
+        const higherSnap = await getCountFromServer(query(colRef, where('elo', '>', profile.elo)));
+        myRank = (higherSnap.data().count || 0) + 1;
+      } catch (_) {
+        const found = rows.find(r => r.isMe);
+        if (found) myRank = found.rank;
+      }
+    }
+
+    return {
+      isCloud: true,
+      rows,
+      myRank,
+      hasMore: snap.docs.length === LB_PAGE_SIZE
+    };
   }
 
   return {
@@ -334,9 +327,8 @@ export const Cloud = (() => {
     registerEmail,
     logout,
     updateNickname,
-    claimDaily,
-    buyItem,
-    equipItem,
+    updateAvatar,
+    equipStyle,
     recordMatch,
     fetchLeaderboard
   };
