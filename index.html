@@ -5,34 +5,55 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#f5f6f8" id="meta-theme-color" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="消失井字棋" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" id="apple-touch-icon-link" href="./icon.svg" />
   <title>消失圈圈叉叉 | Infinite Tic-Tac-Toe</title>
   <link rel="stylesheet" href="./style.css" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body data-theme="midnight">
-  <!-- 共用 SVG 漸層定義 -->
+  <!-- 全站共用高對比漸層定義（給炫酷棋子與頭像框共用） -->
   <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
     <defs>
+      <linearGradient id="grad-cyber-x" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#06b6d4" /><stop offset="100%" stop-color="#2563eb" />
+      </linearGradient>
+      <linearGradient id="grad-cyber-o" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#ec4899" /><stop offset="100%" stop-color="#7c3aed" />
+      </linearGradient>
+      <linearGradient id="grad-flame-x" x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#dc2626" /><stop offset="55%" stop-color="#f97316" /><stop offset="100%" stop-color="#facc15" />
+      </linearGradient>
+      <linearGradient id="grad-flame-o" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#ea580c" /><stop offset="50%" stop-color="#e11d48" /><stop offset="100%" stop-color="#9f1239" />
+      </linearGradient>
       <linearGradient id="grad-gold-x" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#f59e0b" />
-        <stop offset="50%" stop-color="#d97706" />
-        <stop offset="100%" stop-color="#fbbf24" />
+        <stop offset="0%" stop-color="#fbbf24" /><stop offset="50%" stop-color="#d97706" /><stop offset="100%" stop-color="#fef08a" />
       </linearGradient>
       <linearGradient id="grad-gold-o" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#ea580c" />
-        <stop offset="50%" stop-color="#f59e0b" />
-        <stop offset="100%" stop-color="#b45309" />
+        <stop offset="0%" stop-color="#f59e0b" /><stop offset="50%" stop-color="#b45309" /><stop offset="100%" stop-color="#fcd34d" />
       </linearGradient>
       <linearGradient id="grad-prism-x" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#0284c7" />
-        <stop offset="50%" stop-color="#6366f1" />
-        <stop offset="100%" stop-color="#059669" />
+        <stop offset="0%" stop-color="#0284c7" /><stop offset="50%" stop-color="#6366f1" /><stop offset="100%" stop-color="#10b981" />
       </linearGradient>
       <linearGradient id="grad-prism-o" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#e11d48" />
-        <stop offset="50%" stop-color="#d97706" />
-        <stop offset="100%" stop-color="#9333ea" />
+        <stop offset="0%" stop-color="#f43f5e" /><stop offset="50%" stop-color="#f59e0b" /><stop offset="100%" stop-color="#a855f7" />
+      </linearGradient>
+      <linearGradient id="grad-crystal-x" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#38bdf8" /><stop offset="50%" stop-color="#0284c7" /><stop offset="100%" stop-color="#6366f1" />
+      </linearGradient>
+      <linearGradient id="grad-crystal-o" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f472b6" /><stop offset="50%" stop-color="#db2777" /><stop offset="100%" stop-color="#9333ea" />
+      </linearGradient>
+      <linearGradient id="grad-celestial-x" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#8b5cf6" /><stop offset="100%" stop-color="#06b6d4" />
+      </linearGradient>
+      <linearGradient id="grad-celestial-o" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f43f5e" /><stop offset="100%" stop-color="#8b5cf6" />
       </linearGradient>
     </defs>
   </svg>
@@ -51,6 +72,9 @@
         <span>INFINITE TTT</span>
       </div>
       <div class="top-actions">
+        <button class="icon-btn" id="btn-install-pwa" title="安裝到主畫面" aria-label="安裝到主畫面">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        </button>
         <button class="icon-btn" id="btn-theme-mode" title="切換淺/深色" aria-label="切換淺深色">
           <span id="icon-theme-mode"></span>
         </button>
@@ -64,13 +88,15 @@
     </header>
 
     <!-- =====================================
-         1. 大廳畫面 (Clean Showcase Lobby)
+         1. 大廳畫面 (Refined Editorial Lobby)
          ===================================== -->
     <main id="screen-lobby" class="screen active">
-      <!-- 極簡玩家狀態膠囊 -->
+      <!-- 玩家檔案膠囊（含自訂照片＋頭像框） -->
       <button class="profile-pill" id="profile-bar" type="button">
         <div class="profile-left">
-          <div class="avatar-ring" id="hud-avatar">P</div>
+          <div class="avatar-frame frame-none" id="hud-avatar-wrap">
+            <div class="avatar-inner" id="hud-avatar">P</div>
+          </div>
           <div class="profile-meta">
             <div class="profile-name-row">
               <span id="hud-name">訪客玩家</span>
@@ -89,24 +115,33 @@
         </div>
       </button>
 
-      <!-- 主視覺展示區：點擊預覽方塊可直接換造型 -->
+      <!-- 重塑主視覺區：極簡雜誌感雙語標誌 + 互動棋子預覽 -->
       <section class="hero-stage">
-        <button class="hero-preview" id="hero-preview" type="button" title="點擊自訂外觀造型" aria-label="自訂外觀造型">
+        <button class="hero-preview" id="hero-preview" type="button" title="點擊更換造型與特效" aria-label="更換造型與特效">
           <span class="preview-tile" id="preview-x"></span>
           <span class="preview-tile" id="preview-o"></span>
         </button>
-        <h1>消失圈圈叉叉</h1>
-        <p class="hero-desc">最多三子 · 下四消一 · 無提示記憶博弈</p>
+
+        <div class="hero-lockup">
+          <div class="hero-en">INFINITE <span>TIC-TAC-TOE</span></div>
+          <h1 class="hero-zh">消失圈圈叉叉</h1>
+        </div>
+
+        <div class="hero-pills">
+          <span class="spec-pill"><i class="dot-x"></i>最多三子</span>
+          <span class="spec-pill"><i class="dot-o"></i>下四消一</span>
+          <span class="spec-pill"><i class="dot-n"></i>純記憶對決</span>
+        </div>
       </section>
 
-      <!-- 模式入口區 -->
+      <!-- 主操作區 -->
       <section class="action-zone">
         <button class="cta-primary" id="btn-quick-match" type="button">
           <div class="cta-main">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             <div>
               <div class="cta-title">快速排位對戰</div>
-              <div class="cta-sub">6 秒快棋 · 即時配對 · 結算 ELO 段位</div>
+              <div class="cta-sub">6 秒快棋 · 即時配對 · 衝擊 ELO 榜單</div>
             </div>
           </div>
           <svg class="cta-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -116,13 +151,13 @@
           <button class="cta-card" id="btn-mode-friend" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <div class="cta-card-title">好友連線</div>
-            <div class="cta-card-sub">房號 P2P · 可開盲棋</div>
+            <div class="cta-card-sub">房號 P2P · 支援盲棋</div>
           </button>
 
           <button class="cta-card" id="btn-mode-offline" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 21h8M12 18v3"/></svg>
             <div class="cta-card-title">單機 / AI</div>
-            <div class="cta-card-sub">同機雙人 · 盲棋練習</div>
+            <div class="cta-card-sub">同機雙人 · 演算法練習</div>
           </button>
         </div>
       </section>
@@ -131,11 +166,11 @@
       <nav class="bottom-dock">
         <button class="dock-btn" id="btn-style" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-          <span>外觀造型</span>
+          <span>外觀與頭像框</span>
         </button>
         <button class="dock-btn" id="btn-leaderboard" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4a2 2 0 0 1-2-2V5h4M18 9h2a2 2 0 0 0 2-2V5h-4M6 5h12v5a6 6 0 0 1-12 0V5zM12 16v4M8 20h8"/></svg>
-          <span>ELO 排行榜</span>
+          <span>全球排行榜</span>
         </button>
       </nav>
     </main>
@@ -145,7 +180,6 @@
          ===================================== -->
     <main id="screen-game" class="screen">
       <div class="game-top">
-        <!-- 連線狀態列 -->
         <div class="net-bar" id="net-bar">
           <div class="net-status">
             <span class="status-dot" id="net-dot"></span>
@@ -157,28 +191,31 @@
           </div>
         </div>
 
-        <!-- 斷線重連條 -->
         <div class="reconnect-banner" id="reconnect-banner">
           <span>連線中斷，請檢查網路</span>
           <button class="reconnect-btn" id="btn-reconnect">重連</button>
         </div>
 
-        <!-- 重播狀態條 -->
         <div class="replay-banner" id="replay-banner">
           <span id="replay-step-text">REPLAY · 回放中</span>
           <button class="replay-stop-btn" id="btn-stop-replay">結束重播</button>
         </div>
 
-        <!-- 雙方計分卡（附互動氣泡插槽） -->
+        <!-- 雙方計分卡（含頭像照片、頭像框、互動氣泡） -->
         <div class="scoreboard">
           <div class="player-card" id="card-x">
             <div class="emote-bubble" id="emote-x"></div>
             <div class="player-head">
-              <span class="mark-pill x">X</span>
-              <span class="player-label" id="label-x">玩家 X</span>
-            </div>
-            <div class="player-sub-row">
-              <span class="player-elo" id="elo-x"></span>
+              <div class="avatar-frame avatar-sm frame-none" id="game-avatar-wrap-x">
+                <div class="avatar-inner" id="game-avatar-x">X</div>
+              </div>
+              <div class="player-id-col">
+                <div class="player-name-line">
+                  <span class="mark-pill x">X</span>
+                  <span class="player-label" id="label-x">玩家 X</span>
+                </div>
+                <div class="player-elo" id="elo-x"></div>
+              </div>
               <span class="score-num" id="score-x">0</span>
             </div>
             <div class="piece-bars" id="dots-x">
@@ -191,11 +228,16 @@
           <div class="player-card" id="card-o">
             <div class="emote-bubble" id="emote-o"></div>
             <div class="player-head">
-              <span class="mark-pill o">O</span>
-              <span class="player-label" id="label-o">玩家 O</span>
-            </div>
-            <div class="player-sub-row">
-              <span class="player-elo" id="elo-o"></span>
+              <div class="avatar-frame avatar-sm frame-none" id="game-avatar-wrap-o">
+                <div class="avatar-inner" id="game-avatar-o">O</div>
+              </div>
+              <div class="player-id-col">
+                <div class="player-name-line">
+                  <span class="mark-pill o">O</span>
+                  <span class="player-label" id="label-o">玩家 O</span>
+                </div>
+                <div class="player-elo" id="elo-o"></div>
+              </div>
               <span class="score-num" id="score-o">0</span>
             </div>
             <div class="piece-bars" id="dots-o">
@@ -204,7 +246,6 @@
           </div>
         </div>
 
-        <!-- 回合提示、規則標籤與 6 秒倒數條 -->
         <div class="turn-row">
           <div class="turn-left">
             <span class="turn-banner" id="turn-banner">輪到 X 落子</span>
@@ -217,13 +258,19 @@
         </div>
       </div>
 
-      <!-- 3x3 實體按壓感棋盤 -->
+      <!-- 3x3 棋盤容器（含融合流動極光背景動畫層） -->
       <div class="board-wrap" id="board-wrap">
-        <div class="board" id="board"></div>
+        <div class="board-stage">
+          <div class="board-ambient" aria-hidden="true">
+            <span class="orb orb-1"></span>
+            <span class="orb orb-2"></span>
+            <span class="orb orb-3"></span>
+          </div>
+          <div class="board" id="board"></div>
+        </div>
         <svg id="win-line-svg"></svg>
       </div>
 
-      <!-- 底部互動短語（僅連線／快速排位顯示）＋操作按鈕 -->
       <div class="game-bottom">
         <div class="emote-bar" id="emote-bar">
           <button class="emote-chip" data-msg="漂亮一手" type="button">漂亮一手</button>
@@ -263,14 +310,12 @@
       </div>
 
       <button class="btn btn-primary full mt-14" id="btn-start-local">單機雙人對戰</button>
-
       <div class="divider">或挑戰消失演算法 AI</div>
       <div class="diff-grid">
         <button class="diff-btn" data-diff="easy"><strong>簡單</strong><span>輕鬆暖身</span></button>
         <button class="diff-btn" data-diff="medium"><strong>中等</strong><span>攻守平衡</span></button>
         <button class="diff-btn hard" data-diff="hard"><strong>困難</strong><span>深層推演</span></button>
       </div>
-
       <button class="btn full mt-14" id="btn-close-offline">取消</button>
     </div>
   </div>
@@ -293,7 +338,6 @@
   <div class="modal-backdrop" id="modal-online">
     <div class="modal-box">
       <div class="modal-title">好友連線 1v1</div>
-
       <div id="online-step-choose">
         <div class="stack-8 mb-12">
           <label class="switch-row">
@@ -334,7 +378,7 @@
   </div>
 
   <!-- =====================================
-       彈窗：結算畫面 (重播 + 圖卡分享)
+       彈窗：結算畫面
        ===================================== -->
   <div class="modal-backdrop" id="modal-gameover">
     <div class="modal-box text-center">
@@ -366,7 +410,7 @@
           <li><strong>最多 3 顆棋子：</strong>雙方在棋盤上最多同時保留 3 顆棋子。</li>
           <li><strong>下 4 消 1（無提示）：</strong>下第 4 顆時，最早下的第 1 顆會立刻消散，格位恢復空白；場上不會提示哪顆將消失。</li>
           <li><strong>必分勝負：</strong>現存三顆同色棋子連成一線即獲勝，絕無平手。</li>
-          <li><strong>快棋與盲棋：</strong>開啟「6 秒快棋」超時直接判負；開啟「記憶盲棋」落子 1.1 秒後即隱形，終局全部現形。</li>
+          <li><strong>快棋與盲棋：</strong>開啟「6 秒快棋」超時判負；開啟「記憶盲棋」落子 1.1 秒後即隱形，終局全部現形。</li>
         </ul>
       </div>
       <button class="btn btn-primary full" id="btn-close-rules">開始遊玩</button>
@@ -374,7 +418,7 @@
   </div>
 
   <!-- =====================================
-       彈窗：外觀造型工作室（全部免費任選）
+       彈窗：外觀造型工作室（4 分頁：棋子/特效/主題/頭像框）
        ===================================== -->
   <div class="modal-backdrop" id="modal-style">
     <div class="modal-box modal-tall">
@@ -383,9 +427,10 @@
         <span class="free-pill">全款式自由切換</span>
       </div>
       <div class="style-tabs">
-        <button class="style-tab active" data-tab="skins">棋子造型</button>
-        <button class="style-tab" data-tab="effects">消散特效</button>
-        <button class="style-tab" data-tab="themes">棋盤主題</button>
+        <button class="style-tab active" data-tab="skins">棋子</button>
+        <button class="style-tab" data-tab="effects">特效</button>
+        <button class="style-tab" data-tab="themes">主題</button>
+        <button class="style-tab" data-tab="frames">頭像框</button>
       </div>
       <div class="style-grid" id="style-grid"></div>
       <button class="btn btn-primary full mt-12" id="btn-close-style">完成</button>
@@ -393,24 +438,39 @@
   </div>
 
   <!-- =====================================
-       彈窗：ELO 全球排行榜
+       彈窗：ELO 全球排行榜（突破 20 名，支援百名榜與載入更多）
        ===================================== -->
   <div class="modal-backdrop" id="modal-leaderboard">
     <div class="modal-box modal-tall">
-      <div class="modal-title">ELO 排位排行榜</div>
+      <div class="modal-title">ELO 全球排行榜</div>
+      <div class="lb-my-rank" id="lb-my-rank"></div>
       <div class="lb-list" id="lb-list"></div>
+      <button class="btn btn-sm full mt-8" id="lb-load-more" style="display:none;">載入更多玩家</button>
       <div class="muted-center mt-8" id="lb-hint"></div>
       <button class="btn full mt-12" id="btn-close-lb">關閉</button>
     </div>
   </div>
 
   <!-- =====================================
-       彈窗：玩家檔案與雲端登入
+       彈窗：玩家檔案（支援上傳自訂大頭照）
        ===================================== -->
   <div class="modal-backdrop" id="modal-account">
     <div class="modal-box modal-tall">
       <div class="modal-title">玩家檔案</div>
       <div class="acc-status" id="acc-status">本地訪客模式</div>
+
+      <!-- 頭像上傳與預覽區 -->
+      <div class="acc-avatar-section">
+        <div class="avatar-frame avatar-lg frame-none" id="acc-avatar-wrap">
+          <div class="avatar-inner" id="acc-avatar">P</div>
+        </div>
+        <div class="acc-avatar-actions">
+          <input type="file" id="acc-avatar-input" accept="image/*" hidden />
+          <button class="btn btn-sm btn-primary" id="btn-upload-avatar" type="button">上傳照片頭像</button>
+          <button class="btn btn-sm" id="btn-clear-avatar" type="button">恢復預設</button>
+        </div>
+      </div>
+
       <div class="acc-stats" id="acc-stats"></div>
 
       <div class="field-row">
@@ -432,6 +492,22 @@
       <button class="btn btn-subtle-danger full mt-12" id="btn-logout" style="display:none;">登出雲端帳號</button>
       <div class="muted-center mt-8" id="acc-cloud-tip"></div>
       <button class="btn full mt-12" id="btn-close-acc">關閉</button>
+    </div>
+  </div>
+
+  <!-- =====================================
+       彈窗：PWA 加入主畫面教學 (iOS / Android)
+       ===================================== -->
+  <div class="modal-backdrop" id="modal-pwa">
+    <div class="modal-box">
+      <div class="modal-title">安裝到手機主畫面</div>
+      <div class="modal-body">
+        <ul>
+          <li><strong>iPhone (Safari)：</strong>點下方工具列的<strong>「分享」</strong>圖示，往下滑選<strong>「加入主畫面」</strong>即可像 App 一樣全螢幕開啟。</li>
+          <li><strong>Android (Chrome)：</strong>點瀏覽器右上角<strong>「⋮」</strong>選單，選擇<strong>「安裝應用程式」</strong>或<strong>「加到主畫面」</strong>。</li>
+        </ul>
+      </div>
+      <button class="btn btn-primary full" id="btn-close-pwa">知道了</button>
     </div>
   </div>
 
