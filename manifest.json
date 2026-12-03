@@ -1,0 +1,19 @@
+{
+  "name": "消失圈圈叉叉 | Infinite Tic-Tac-Toe",
+  "short_name": "消失井字棋",
+  "description": "最多三子、下四消一的極速記憶對戰棋遊",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f6f8",
+  "theme_color": "#f5f6f8",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
