@@ -1,9 +1,9 @@
 /* =================================================================
-   雲端帳號、免費外觀同步（含大頭照與頭像框）、無限分頁全球排行榜
+   雲端核心：Auth、Firestore 戰績/排行、Realtime Database 秒配連線、管理員後台 API
    ================================================================= */
-import { SKINS, EFFECTS, THEMES, FRAMES, REWARDS, calcEloDelta } from './catalog.js';
+import { SKINS, EFFECTS, WIN_FX, THEMES, FRAMES, calcEloDelta } from './catalog.js';
 
-// ⚠️ 請將你原本 cloud.js 裡已填好的 6 行 Firebase 金鑰貼回這裡
+// ⚠️ 1. 請貼回你原本 cloud.js 的 6 行金鑰（databaseURL 已為你填好）
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDKhsEig3W2IPNCCFR9BH09zPH7d1j191Y",
 authDomain: "ooxx-6110a.firebaseapp.com",
@@ -12,7 +12,11 @@ storageBucket: "ooxx-6110a.firebasestorage.app",
 messagingSenderId: "1028717778465",
 appId: "1:1028717778465:web:4bad736c24ff107f17b560",
 measurementId: "G-SEPEFPFR4D"
+  databaseURL: "https://ooxx-6110a-default-rtdb.asia-southeast1.firebasedatabase.app"
 };
+
+// ⚠️ 2. 請貼上你的 Firebase User UID（與 Firestore Rules 相同，只用來顯示你的專屬後台入口）
+const ADMIN_UID = "dViyLHviT8UDLsnJjuVt5U55MNk2";
 
 const LOCAL_KEY = 'inf_ttt_profile_v4';
 const LB_PAGE_SIZE = 30;
@@ -30,6 +34,7 @@ function createDefaultProfile(name = '', avatar = '') {
     ownedThemes: ['midnight'],
     equippedSkin: 'classic',
     equippedFx: 'confetti',
+    equippedWinFx: 'laser',
     equippedTheme: 'midnight',
     equippedFrame: 'none',
     lastDaily: ''
@@ -53,6 +58,7 @@ function saveLocalProfile(p) {
 export const Cloud = (() => {
   const hasConfig = Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
   let fb = null;
+  let initPromise = null;
   let user = null;
   let profile = loadLocalProfile();
   let lbLastDoc = null;
@@ -70,36 +76,48 @@ export const Cloud = (() => {
     fn(profile, user);
   }
 
-  async function init() {
-    if (!hasConfig) {
-      notify();
-      return;
-    }
-    try {
-      const [appMod, authMod, fsMod] = await Promise.all([
-        import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js'),
-        import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'),
-        import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js')
-      ]);
+  function init() {
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      if (!hasConfig) {
+        notify();
+        return;
+      }
+      try {
+        const [appMod, authMod, fsMod, dbMod] = await Promise.all([
+          import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js'),
+          import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'),
+          import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js'),
+          import('https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js')
+        ]);
 
-      const app = appMod.initializeApp(FIREBASE_CONFIG);
-      const auth = authMod.getAuth(app);
-      const db = fsMod.getFirestore(app);
-      fb = { auth, db, authMod, fsMod };
+        const app = appMod.initializeApp(FIREBASE_CONFIG);
+        const auth = authMod.getAuth(app);
+        const db = fsMod.getFirestore(app);
+        const rtdb = FIREBASE_CONFIG.databaseURL ? dbMod.getDatabase(app) : null;
+        fb = { auth, db, rtdb, authMod, fsMod, dbMod };
 
-      authMod.onAuthStateChanged(auth, async (u) => {
-        user = u;
-        if (u) {
-          await syncOrCreateCloudProfile(u);
-        } else {
-          profile = loadLocalProfile();
-          notify();
-        }
-      });
-    } catch (err) {
-      console.warn('Firebase 載入失敗，自動切換本地模式:', err);
-      notify();
-    }
+        authMod.onAuthStateChanged(auth, async (u) => {
+          user = u;
+          if (u) {
+            await syncOrCreateCloudProfile(u);
+          } else {
+            profile = loadLocalProfile();
+            notify();
+          }
+        });
+      } catch (err) {
+        console.warn('Firebase 載入失敗，自動切換本地模式:', err);
+        notify();
+      }
+    })();
+    return initPromise;
+  }
+
+  async function ensureRTDB() {
+    await init();
+    if (!fb || !fb.rtdb) return null;
+    return { rtdb: fb.rtdb, dbMod: fb.dbMod };
   }
 
   async function syncOrCreateCloudProfile(u) {
@@ -122,6 +140,7 @@ export const Cloud = (() => {
 
   function isCloudReady() { return Boolean(fb); }
   function isLoggedIn() { return Boolean(fb && user); }
+  function isAdmin() { return Boolean(user && ADMIN_UID && user.uid === ADMIN_UID); }
   function getProfile() { return profile; }
   function getUser() { return user; }
 
@@ -176,11 +195,11 @@ export const Cloud = (() => {
   function resolveStyle(type, id) {
     if (type === 'skins')   return { item: SKINS.find(x => x.id === id),   eqKey: 'equippedSkin' };
     if (type === 'effects') return { item: EFFECTS.find(x => x.id === id), eqKey: 'equippedFx' };
+    if (type === 'winfx')   return { item: WIN_FX.find(x => x.id === id),  eqKey: 'equippedWinFx' };
     if (type === 'themes')  return { item: THEMES.find(x => x.id === id),  eqKey: 'equippedTheme' };
     return { item: FRAMES.find(x => x.id === id), eqKey: 'equippedFrame' };
   }
 
-  /** 全外觀免費即時切換並同步雲端 */
   async function equipStyle(type, id) {
     const { item, eqKey } = resolveStyle(type, id);
     if (!item) throw new Error('找不到此項目');
@@ -195,7 +214,6 @@ export const Cloud = (() => {
     return item;
   }
 
-  /** 對戰結算（更新勝敗場與線上排位 ELO） */
   async function recordMatch({ mode, didWin, oppElo = 1000 }) {
     let eloDelta = 0;
     let winAdd = 0;
@@ -245,7 +263,6 @@ export const Cloud = (() => {
     return { eloDelta };
   }
 
-  /** 查詢全球排行榜（每次載入 30 名，支援無限往後翻頁與查詢自己的精準排名） */
   async function fetchLeaderboard(reset = true) {
     if (!fb) {
       return {
@@ -295,7 +312,6 @@ export const Cloud = (() => {
     lbLoadedCount += rows.length;
     lbLastDoc = snap.docs[snap.docs.length - 1] || lbLastDoc;
 
-    // 僅在第一次載入時查詢自己在全球的精準名次
     let myRank = null;
     if (reset && user) {
       try {
@@ -315,11 +331,56 @@ export const Cloud = (() => {
     };
   }
 
+  /** 管理員專屬：讀取所有玩家名單（上限 200 筆，依 ELO 排序） */
+  async function adminFetchUsers() {
+    if (!isAdmin() || !fb) throw new Error('沒有管理員權限');
+    const { collection, query, orderBy, limit, getDocs } = fb.fsMod;
+    const snap = await getDocs(query(collection(fb.db, 'users'), orderBy('elo', 'desc'), limit(200)));
+    return snap.docs.map(d => {
+      const data = d.data();
+      return {
+        uid: d.id,
+        name: data.name || '匿名玩家',
+        avatar: data.avatar || '',
+        frame: data.equippedFrame || 'none',
+        elo: Number.isFinite(data.elo) ? data.elo : 1000,
+        wins: Number.isFinite(data.wins) ? data.wins : 0,
+        losses: Number.isFinite(data.losses) ? data.losses : 0
+      };
+    });
+  }
+
+  /** 管理員專屬：直接修改指定玩家的 ELO 與勝敗場（後端 Firestore Rules 雙重把關） */
+  async function adminUpdateUser(targetUid, { elo, wins, losses }) {
+    if (!isAdmin() || !fb) throw new Error('沒有管理員權限');
+    const cleanElo = Math.max(0, Math.min(9999, Math.round(Number(elo))));
+    const cleanWins = Math.max(0, Math.min(99999, Math.round(Number(wins))));
+    const cleanLosses = Math.max(0, Math.min(99999, Math.round(Number(losses))));
+    if (!Number.isFinite(cleanElo) || !Number.isFinite(cleanWins) || !Number.isFinite(cleanLosses)) {
+      throw new Error('數值格式錯誤');
+    }
+
+    const { doc, updateDoc } = fb.fsMod;
+    await updateDoc(doc(fb.db, 'users', targetUid), {
+      elo: cleanElo,
+      wins: cleanWins,
+      losses: cleanLosses
+    });
+
+    if (user && targetUid === user.uid) {
+      profile = { ...profile, elo: cleanElo, wins: cleanWins, losses: cleanLosses };
+      notify();
+    }
+    return { elo: cleanElo, wins: cleanWins, losses: cleanLosses };
+  }
+
   return {
     init,
+    ensureRTDB,
     subscribe,
     isCloudReady,
     isLoggedIn,
+    isAdmin,
     getProfile,
     getUser,
     loginGoogle,
@@ -330,6 +391,8 @@ export const Cloud = (() => {
     updateAvatar,
     equipStyle,
     recordMatch,
-    fetchLeaderboard
+    fetchLeaderboard,
+    adminFetchUsers,
+    adminUpdateUser
   };
 })();
