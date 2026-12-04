@@ -1,5 +1,5 @@
 /* =================================================================
-   全免費外觀目錄：10 款棋子、10 種消失特效、6 種連線動畫、5 套主題、8 款頭像框
+   全免費外觀目錄：10 款棋子、10 種專屬消失特效、6 種連線動畫、5 套主題、8 款頭像框
    ================================================================= */
 
 export const REWARDS = {
@@ -25,25 +25,25 @@ export const SKINS = [
 ];
 
 export const EFFECTS = [
-  { id: 'confetti',  name: '幾何紙花', desc: '彩色幾何碎片旋轉飛散', price: 0 },
-  { id: 'spark',     name: '俐落星塵', desc: '極簡光點精準炸開',     price: 0 },
-  { id: 'shockwave', name: '能量波紋', desc: '水波震盪環與微塵',     price: 0 },
-  { id: 'sakura',    name: '落櫻飛舞', desc: '旋轉飄落粉櫻花瓣',     price: 0 },
-  { id: 'lightning', name: '脈衝電弧', desc: '高對比鋸齒放電效果',   price: 0 },
-  { id: 'supernova', name: '星芒爆發', desc: '雙層衝擊波與星芒',     price: 0 },
-  { id: 'shatter',   name: '碎晶崩裂', desc: '冰晶多邊形碎片飛濺',   price: 0 },
-  { id: 'vortex',    name: '黑洞漩渦', desc: '引力渦流粒子向心坍縮', price: 0 },
-  { id: 'ember',     name: '熾焰餘燼', desc: '炙熱火星升騰飄散',     price: 0 },
-  { id: 'pixel',     name: '像素解體', desc: '復古方塊粒子數位分解', price: 0 }
+  { id: 'vortex',    name: '黑洞吞噬', desc: '棋子旋轉吸入奇點坍縮', price: 0 },
+  { id: 'shatter',   name: '碎晶崩裂', desc: '棋子龜裂炸成冰晶碎片', price: 0 },
+  { id: 'ember',     name: '熾焰焚毀', desc: '化為炙熱火星升騰燃盡', price: 0 },
+  { id: 'pixel',     name: '故障解體', desc: '數位雜訊閃爍方塊消散', price: 0 },
+  { id: 'lightning', name: '雷擊汽化', desc: '高壓電弧瞬間擊碎消散', price: 0 },
+  { id: 'supernova', name: '超新星爆', desc: '棋子膨脹閃爆雙衝擊波', price: 0 },
+  { id: 'sakura',    name: '落櫻消散', desc: '隨風化作粉櫻花瓣飄散', price: 0 },
+  { id: 'shockwave', name: '波紋消逝', desc: '擴散能量震盪環與微塵', price: 0 },
+  { id: 'confetti',  name: '幾何碎散', desc: '彩色幾何碎片旋轉飛散', price: 0 },
+  { id: 'spark',     name: '俐落星塵', desc: '極簡光點俐落炸開消失', price: 0 }
 ];
 
 export const WIN_FX = [
-  { id: 'classic',   name: '極簡光束', desc: '俐落單色貫穿三子連線', price: 0 },
   { id: 'laser',     name: '雙重雷射', desc: '高能外暈搭配白熱核心', price: 0 },
   { id: 'lightning', name: '雷電貫穿', desc: '高壓鋸齒電弧閃爍擊穿', price: 0 },
   { id: 'prism',     name: '極光虹橋', desc: '多色流彩漸層搭配星塵', price: 0 },
   { id: 'flame',     name: '烈焰斬擊', desc: '熾熱金紅光刃伴隨火星', price: 0 },
-  { id: 'pulse',     name: '雙向脈衝', desc: '流光波紋與三點震盪環', price: 0 }
+  { id: 'pulse',     name: '雙向脈衝', desc: '流光波紋與三點震盪環', price: 0 },
+  { id: 'classic',   name: '極簡光束', desc: '俐落單色貫穿三子連線', price: 0 }
 ];
 
 export const THEMES = [
@@ -86,7 +86,6 @@ export const getWinFx  = (id) => WIN_FX.find(w => w.id === id)  || WIN_FX[0];
 export const getTheme  = (id) => THEMES.find(t => t.id === id)  || THEMES[0];
 export const getFrame  = (id) => FRAMES.find(f => f.id === id)  || FRAMES[0];
 
-/** 迷你 3x3 棋盤主題預覽圖示 */
 export function renderThemePreview(themeId) {
   const t = getTheme(themeId);
   const { bg, cell, orbA, orbB } = t.preview;
@@ -109,28 +108,12 @@ export function renderThemePreview(themeId) {
   </svg>`;
 }
 
-/** 10 種消失特效向量圖示 */
 export function renderEffectIcon(fxId) {
-  if (fxId === 'confetti') {
-    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="4.2" height="4.2" transform="rotate(20 6 7)" fill="#0066ff"/><circle cx="17" cy="7" r="2.3" fill="#ff2e55"/><polygon points="12,11 15.5,18 8.5,18" fill="#f59e0b"/><rect x="16" y="15" width="3.8" height="3.8" transform="rotate(-18 17 17)" fill="#10b981"/></svg>`;
-  }
-  if (fxId === 'shockwave') {
-    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="var(--color-x)" stroke-width="1.8"><circle cx="12" cy="12" r="9" opacity="0.35"/><circle cx="12" cy="12" r="5.5" opacity="0.7"/><circle cx="12" cy="12" r="2.2" fill="var(--color-x)"/></svg>`;
-  }
-  if (fxId === 'sakura') {
-    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" stroke-width="1.8"><path d="M12 4c2 2.5 2 5.5 0 8-2-2.5-2-5.5 0-8zM20 12c-2.5 2-5.5 2-8 0 2.5-2 5.5-2 8 0zM12 20c-2-2.5-2-5.5 0-8 2 2.5 2 5.5 0 8zM4 12c2.5-2 5.5-2 8 0-2.5 2-5.5 2-8 0z"/></svg>`;
-  }
-  if (fxId === 'lightning') {
-    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linejoin="round"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg>`;
-  }
-  if (fxId === 'supernova') {
-    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/><circle cx="12" cy="12" r="3"/></svg>`;
+  if (fxId === 'vortex') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="1.9" stroke-linecap="round"><path d="M12 12a2 2 0 1 0 2-2 4.5 4.5 0 1 0-4.5 4.5A7.5 7.5 0 1 0 19.5 12"/><circle cx="12" cy="12" r="1.8" fill="#7c3aed"/></svg>`;
   }
   if (fxId === 'shatter') {
     return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><polygon points="12,3 17,9 11,11" fill="#38bdf8"/><polygon points="5,10 10,12 7,19" fill="#0284c7"/><polygon points="14,12 20,14 15,21" fill="#6366f1"/></svg>`;
-  }
-  if (fxId === 'vortex') {
-    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="1.9" stroke-linecap="round"><path d="M12 12a2 2 0 1 0 2-2 4.5 4.5 0 1 0-4.5 4.5A7.5 7.5 0 1 0 19.5 12"/><circle cx="12" cy="12" r="1.5" fill="#7c3aed"/></svg>`;
   }
   if (fxId === 'ember') {
     return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><path d="M12 3c2.8 4 5 6.4 5 10a5 5 0 1 1-10 0c0-2.5 1.3-4.6 3-6.5.2 2 1.2 3 2 3.2-.5-2.2-.3-4.5 0-6.7z" fill="#f97316"/><circle cx="18" cy="6" r="1.6" fill="#facc15"/><circle cx="6" cy="8" r="1.3" fill="#ef4444"/></svg>`;
@@ -138,10 +121,24 @@ export function renderEffectIcon(fxId) {
   if (fxId === 'pixel') {
     return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="5" height="5" fill="#06b6d4"/><rect x="11" y="6" width="4" height="4" fill="#0066ff"/><rect x="16" y="12" width="4" height="4" fill="#8b5cf6"/><rect x="7" y="13" width="5" height="5" fill="#ff2e55"/><rect x="14" y="18" width="3" height="3" fill="#10b981"/></svg>`;
   }
+  if (fxId === 'lightning') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linejoin="round"><polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2"/></svg>`;
+  }
+  if (fxId === 'supernova') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/><circle cx="12" cy="12" r="3"/></svg>`;
+  }
+  if (fxId === 'sakura') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" stroke-width="1.8"><path d="M12 4c2 2.5 2 5.5 0 8-2-2.5-2-5.5 0-8zM20 12c-2.5 2-5.5 2-8 0 2.5-2 5.5-2 8 0zM12 20c-2-2.5-2-5.5 0-8 2 2.5 2 5.5 0 8zM4 12c2.5-2 5.5-2 8 0-2.5 2-5.5 2-8 0z"/></svg>`;
+  }
+  if (fxId === 'shockwave') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="var(--color-x)" stroke-width="1.8"><circle cx="12" cy="12" r="9" opacity="0.35"/><circle cx="12" cy="12" r="5.5" opacity="0.7"/><circle cx="12" cy="12" r="2.2" fill="var(--color-x)"/></svg>`;
+  }
+  if (fxId === 'confetti') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="4.2" height="4.2" transform="rotate(20 6 7)" fill="#0066ff"/><circle cx="17" cy="7" r="2.3" fill="#ff2e55"/><polygon points="12,11 15.5,18 8.5,18" fill="#f59e0b"/><rect x="16" y="15" width="3.8" height="3.8" transform="rotate(-18 17 17)" fill="#10b981"/></svg>`;
+  }
   return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="var(--color-x)" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>`;
 }
 
-/** 6 種勝利連線動畫預覽圖示 */
 export function renderWinFxPreview(winFxId) {
   if (winFxId === 'laser') {
     return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
@@ -182,7 +179,6 @@ export function renderWinFxPreview(winFxId) {
   </svg>`;
 }
 
-/** 10 款精緻炫酷棋子 SVG */
 export function renderPieceSVG(player, skinId = 'classic') {
   const skin = getSkin(skinId);
   const adaptiveInk = 'var(--text-main)';
