@@ -1,8 +1,7 @@
 /* =================================================================
    雲端核心：Auth、Firestore 戰績/排行、Realtime Database 秒配連線、管理員後台 API
    ================================================================= */
-import { SKINS, EFFECTS, WIN_FX, THEMES, FRAMES, calcEloDelta } from './catalog.js';
-
+import { SKINS, EFFECTS, WIN_FX, THEMES, FRAMES, calcEloDelta } from './catalog.js?v=7';
 // ⚠️ 1. 請貼回你原本 cloud.js 的 6 行金鑰（databaseURL 已為你填好）
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDKhsEig3W2IPNCCFR9BH09zPH7d1j191Y",
