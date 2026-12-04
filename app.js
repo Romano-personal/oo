@@ -1712,8 +1712,16 @@ const UI = (() => {
 
     if (style === 'prism') {
       winSvg.innerHTML = `
-        <line class="win-line-outer" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#grad-win-prism)" stroke-width="20" />
-        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#grad-win-prism)" stroke-width="10" />
+        <defs>
+          <linearGradient id="live-win-prism" gradientUnits="userSpaceOnUse" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}">
+            <stop offset="0%" stop-color="#38bdf8" />
+            <stop offset="33%" stop-color="#8b5cf6" />
+            <stop offset="66%" stop-color="#ec4899" />
+            <stop offset="100%" stop-color="#f59e0b" />
+          </linearGradient>
+        </defs>
+        <line class="win-line-outer" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#live-win-prism)" stroke-width="20" />
+        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#live-win-prism)" stroke-width="10" />
       `;
       pts.forEach((pt, i) => setTimeout(() => Particles.spawnEffect(pt.absX, pt.absY, color, 'confetti', 0.65), i * 90));
       return;
@@ -1721,8 +1729,15 @@ const UI = (() => {
 
     if (style === 'flame') {
       winSvg.innerHTML = `
-        <line class="win-line-outer" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#grad-win-flame)" stroke-width="20" />
-        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#grad-win-flame)" stroke-width="10" />
+        <defs>
+          <linearGradient id="live-win-flame" gradientUnits="userSpaceOnUse" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}">
+            <stop offset="0%" stop-color="#fef08a" />
+            <stop offset="45%" stop-color="#f97316" />
+            <stop offset="100%" stop-color="#dc2626" />
+          </linearGradient>
+        </defs>
+        <line class="win-line-outer" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#live-win-flame)" stroke-width="20" />
+        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#live-win-flame)" stroke-width="10" />
         <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#fef08a" stroke-width="3.2" />
       `;
       pts.forEach((pt, i) => setTimeout(() => Particles.spawnEffect(pt.absX, pt.absY, '#f97316', 'ember', 0.9), i * 85));
