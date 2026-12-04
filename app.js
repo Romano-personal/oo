@@ -1,20 +1,34 @@
 /* =================================================================
-   主程式 v5：重力旋轉模式（方案A＋冷卻1回合）+ PWA + 頭像框 + 8秒優先真人排位
+   主程式 v6：RTDB 極速穩連與秒配、單方回合消失提示、10種消失特效、6種連線動畫、管理員後台
    ================================================================= */
 import {
-  SKINS, EFFECTS, THEMES, FRAMES,
-  getSkin, renderPieceSVG, renderEffectIcon, renderThemePreview, getRankInfo
+  SKINS, EFFECTS, WIN_FX, THEMES, FRAMES,
+  getSkin, renderPieceSVG, renderEffectIcon, renderWinFxPreview, renderThemePreview, getRankInfo
 } from './catalog.js';
 import { Cloud } from './cloud.js';
 
 const MODE_STORAGE_KEY = 'inf_ttt_color_mode_v4';
 const STREAK_KEY = 'inf_ttt_streak_v4';
+const CLIENT_ID_KEY = 'inf_ttt_client_id_v6';
 const BLITZ_MS = 6000;
 const BLIND_DELAY_MS = 1100;
 const QUICK_MATCH_WAIT_MS = 8000;
 
+function getClientId() {
+  try {
+    let id = sessionStorage.getItem(CLIENT_ID_KEY);
+    if (!id) {
+      id = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem(CLIENT_ID_KEY, id);
+    }
+    return id;
+  } catch (_) {
+    return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
 /* =================================================================
-   1. PWA 註冊與安裝（直接使用你的 icon.png，不覆蓋圖示）
+   1. PWA 註冊與安裝（維持使用你的 icon.png）
    ================================================================= */
 const PWA = (() => {
   let deferredPrompt = null;
@@ -61,7 +75,7 @@ const PWA = (() => {
 })();
 
 /* =================================================================
-   2. 淺深色切換、頭像壓縮安全渲染與輔助工具
+   2. 淺深色切換、頭像安全渲染與輔助工具
    ================================================================= */
 const ThemeMode = (() => {
   const sunSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
@@ -159,7 +173,7 @@ function resolvePieceColor(player, skinId) {
 }
 
 /* =================================================================
-   3. 清脆 Web Audio 合成音效引擎（新增旋轉與落地碰撞音效）
+   3. 清脆 Web Audio 合成音效引擎
    ================================================================= */
 const SoundFX = (() => {
   const onSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/></svg>`;
@@ -348,7 +362,7 @@ const SoundFX = (() => {
 })();
 
 /* =================================================================
-   4. 按需渲染 Canvas 粒子引擎（6 種特效）
+   4. 按需渲染 Canvas 粒子引擎（完整 10 種消失特效）
    ================================================================= */
 const Particles = (() => {
   const canvas = document.getElementById('particle-canvas');
@@ -359,6 +373,8 @@ const Particles = (() => {
   let rafId = null;
 
   const CONFETTI_COLORS = ['#0066ff', '#ff2e55', '#f59e0b', '#10b981', '#8b5cf6'];
+  const EMBER_COLORS = ['#fef08a', '#f97316', '#ef4444', '#f59e0b'];
+  const SHATTER_COLORS = ['#38bdf8', '#0284c7', '#818cf8', '#e0f2fe'];
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -372,14 +388,38 @@ const Particles = (() => {
   function wake() { if (!rafId) rafId = requestAnimationFrame(loop); }
 
   function spawnEffect(x, y, color, fxId = 'confetti', intensity = 1) {
-    const count = Math.round(15 * intensity);
+    const count = Math.round(16 * intensity);
     const secondary = ThemeMode.isDark() ? '#f8fafc' : '#0f172a';
 
     if (fxId === 'shockwave' || fxId === 'supernova') {
-      rings.push({ x, y, r: 8, maxR: 56 * intensity, color, alpha: 0.9, lw: 3.5 });
+      rings.push({ x, y, r: 8, maxR: 56 * intensity, color, alpha: 0.9, lw: 3.5, implode: false });
       if (fxId === 'supernova') {
-        rings.push({ x, y, r: 2, maxR: 80 * intensity, color: secondary, alpha: 0.55, lw: 2.2 });
+        rings.push({ x, y, r: 2, maxR: 80 * intensity, color: secondary, alpha: 0.55, lw: 2.2, implode: false });
       }
+    }
+
+    if (fxId === 'vortex') {
+      rings.push({ x, y, r: 52 * intensity, maxR: 4, color: '#7c3aed', alpha: 0.88, lw: 3.2, implode: true });
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+        const radius = (28 + Math.random() * 26) * intensity;
+        particles.push({
+          mode: 'vortex',
+          cx: x, cy: y,
+          angle,
+          radius,
+          vr: 1.55 + Math.random() * 1.1,
+          va: 0.16 + Math.random() * 0.08,
+          x: x + Math.cos(angle) * radius,
+          y: y + Math.sin(angle) * radius,
+          size: 2.6 + Math.random() * 2.5,
+          color: i % 2 ? '#8b5cf6' : color,
+          alpha: 1,
+          decay: 0.024
+        });
+      }
+      wake();
+      return;
     }
 
     if (fxId === 'lightning') {
@@ -404,21 +444,46 @@ const Particles = (() => {
       const speed = (1.7 + Math.random() * 3.8) * intensity;
       let shape = 'dot';
       let pColor = color;
-      if (fxId === 'sakura') { shape = 'petal'; pColor = i % 2 ? '#fb7185' : '#f43f5e'; }
-      else if (fxId === 'supernova') { shape = 'star'; }
-      else if (fxId === 'confetti') { shape = i % 2 ? 'rect' : 'tri'; pColor = CONFETTI_COLORS[i % CONFETTI_COLORS.length]; }
+      let vx = Math.cos(angle) * speed;
+      let vy = Math.sin(angle) * speed;
+      let gravity = 0.05;
+      let size = 2.4 + Math.random() * 2.8;
+      let decay = 0.025 + Math.random() * 0.018;
+
+      if (fxId === 'sakura') {
+        shape = 'petal'; pColor = i % 2 ? '#fb7185' : '#f43f5e';
+        size = 4.2 + Math.random() * 3; gravity = 0.09; decay = 0.016;
+      } else if (fxId === 'supernova') {
+        shape = 'star';
+      } else if (fxId === 'confetti') {
+        shape = i % 2 ? 'rect' : 'tri';
+        pColor = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+        vy -= 1.2; size = 4 + Math.random() * 3; gravity = 0.12; decay = 0.017;
+      } else if (fxId === 'shatter') {
+        shape = 'shard';
+        pColor = i % 3 === 0 ? color : SHATTER_COLORS[i % SHATTER_COLORS.length];
+        size = 5 + Math.random() * 4; gravity = 0.14; decay = 0.02;
+      } else if (fxId === 'ember') {
+        shape = 'ember';
+        pColor = EMBER_COLORS[i % EMBER_COLORS.length];
+        vx = (Math.random() - 0.5) * 2.6 * intensity;
+        vy = -(1.4 + Math.random() * 3.4) * intensity;
+        gravity = -0.05; size = 2.5 + Math.random() * 3; decay = 0.019;
+      } else if (fxId === 'pixel') {
+        shape = 'pixel';
+        pColor = i % 3 === 0 ? secondary : color;
+        const snapAng = Math.floor(Math.random() * 8) * (Math.PI / 4);
+        vx = Math.cos(snapAng) * speed * 0.95;
+        vy = Math.sin(snapAng) * speed * 0.95;
+        gravity = 0.02; size = 4 + Math.floor(Math.random() * 3.5); decay = 0.022;
+      }
 
       particles.push({
-        x, y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - (fxId === 'confetti' ? 1.2 : 0),
-        size: (fxId === 'sakura' || fxId === 'confetti') ? 4 + Math.random() * 3.2 : 2.2 + Math.random() * 3,
+        mode: 'normal',
+        x, y, vx, vy, gravity, size,
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 0.25,
-        shape,
-        color: pColor,
-        alpha: 1,
-        decay: (fxId === 'sakura' || fxId === 'confetti') ? 0.016 : 0.025 + Math.random() * 0.02
+        vrot: fxId === 'pixel' ? 0 : (Math.random() - 0.5) * 0.28,
+        shape, color: pColor, alpha: 1, decay
       });
     }
     wake();
@@ -439,8 +504,13 @@ const Particles = (() => {
 
     for (let i = rings.length - 1; i >= 0; i--) {
       const r = rings[i];
-      r.r += (r.maxR - r.r) * 0.16 + 1.2;
-      r.alpha -= 0.045;
+      if (r.implode) {
+        r.r = Math.max(2, r.r - (r.r - r.maxR) * 0.16 - 1.1);
+        r.alpha -= 0.045;
+      } else {
+        r.r += (r.maxR - r.r) * 0.16 + 1.2;
+        r.alpha -= 0.045;
+      }
       if (r.alpha <= 0) { rings.splice(i, 1); continue; }
       ctx.save();
       ctx.globalAlpha = r.alpha;
@@ -468,10 +538,28 @@ const Particles = (() => {
 
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
+      if (p.mode === 'vortex') {
+        p.angle += p.va;
+        p.radius = Math.max(0, p.radius - p.vr);
+        p.x = p.cx + Math.cos(p.angle) * p.radius;
+        p.y = p.cy + Math.sin(p.angle) * p.radius;
+        p.alpha -= p.radius < 4 ? 0.12 : p.decay;
+        if (p.alpha <= 0) { particles.splice(i, 1); continue; }
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (0.4 + p.radius / 50), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+
       p.x += p.vx;
       p.y += p.vy;
       p.vx *= 0.96;
-      p.vy = p.vy * 0.96 + (p.shape === 'rect' || p.shape === 'tri' ? 0.12 : (p.shape === 'petal' ? 0.09 : 0.05));
+      p.vy = p.vy * 0.96 + p.gravity;
+      if (p.shape === 'ember') p.x += Math.sin(p.y * 0.08) * 0.5;
       p.rot += p.vrot;
       p.alpha -= p.decay;
       if (p.alpha <= 0) { particles.splice(i, 1); continue; }
@@ -487,11 +575,21 @@ const Particles = (() => {
         ctx.fill();
       } else if (p.shape === 'rect') {
         ctx.fillRect(-p.size * 0.7, -p.size * 0.45, p.size * 1.4, p.size * 0.9);
+      } else if (p.shape === 'pixel') {
+        ctx.fillRect(-p.size * 0.5, -p.size * 0.5, p.size, p.size);
       } else if (p.shape === 'tri') {
         ctx.beginPath();
         ctx.moveTo(0, -p.size * 0.8);
         ctx.lineTo(p.size * 0.75, p.size * 0.65);
         ctx.lineTo(-p.size * 0.75, p.size * 0.65);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.shape === 'shard') {
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size);
+        ctx.lineTo(p.size * 0.5, 0);
+        ctx.lineTo(-p.size * 0.25, p.size * 0.85);
+        ctx.lineTo(-p.size * 0.6, -p.size * 0.15);
         ctx.closePath();
         ctx.fill();
       } else if (p.shape === 'star') {
@@ -531,7 +629,7 @@ const Game = {
   blitz: false,
   blind: false,
   queues: { X: [], O: [] },
-  placedAt: { X: [], O: [] }, // 記錄每顆棋子落子時間，用於盲棋旋轉後維持隱藏狀態
+  placedAt: { X: [], O: [] },
   rotCooldown: { X: false, O: false },
   turn: 'X',
   roundNum: 1,
@@ -555,8 +653,8 @@ const Game = {
   lastWinReason: '',
   lastEloDelta: 0,
   players: {
-    X: { name: '玩家 X', elo: 1000, skin: 'classic', fx: 'confetti', avatar: '', frame: 'none' },
-    O: { name: '玩家 O', elo: 1000, skin: 'classic', fx: 'confetti', avatar: '', frame: 'none' }
+    X: { name: '玩家 X', elo: 1000, skin: 'classic', fx: 'confetti', winFx: 'laser', avatar: '', frame: 'none' },
+    O: { name: '玩家 O', elo: 1000, skin: 'classic', fx: 'confetti', winFx: 'laser', avatar: '', frame: 'none' }
   }
 };
 
@@ -569,36 +667,22 @@ function getWinningLine(queue) {
   return null;
 }
 
-/**
- * 純函式：將棋盤旋轉 90° ('cw' 順時針 | 'ccw' 逆時針) 並執行向下重力堆疊
- * 嚴格保留每顆棋子在 queues.X / queues.O 中原本的出生順序！
- */
 function simulateRotation(qX, qO, dir) {
   const pieces = [];
   qX.forEach((idx, order) => pieces.push({ owner: 'X', order, idx }));
   qO.forEach((idx, order) => pieces.push({ owner: 'O', order, idx }));
 
-  // 1. 旋轉座標
   pieces.forEach((p) => {
     const r = Math.floor(p.idx / 3);
     const c = p.idx % 3;
-    if (dir === 'cw') {
-      p.rotR = c;
-      p.rotC = 2 - r;
-    } else {
-      p.rotR = 2 - c;
-      p.rotC = r;
-    }
+    if (dir === 'cw') { p.rotR = c; p.rotC = 2 - r; }
+    else { p.rotR = 2 - c; p.rotC = r; }
   });
 
-  // 2. 各直欄由下往上堆疊（重力墜落）
   const dropMap = {};
   let maxDrop = 0;
   for (let col = 0; col < 3; col++) {
-    const colPieces = pieces
-      .filter(p => p.rotC === col)
-      .sort((a, b) => b.rotR - a.rotR);
-
+    const colPieces = pieces.filter(p => p.rotC === col).sort((a, b) => b.rotR - a.rotR);
     colPieces.forEach((p, stackIdx) => {
       p.finalR = 2 - stackIdx;
       p.finalIdx = p.finalR * 3 + col;
@@ -608,7 +692,6 @@ function simulateRotation(qX, qO, dir) {
     });
   }
 
-  // 3. 依原本出生順序重建佇列
   const nextX = pieces.filter(p => p.owner === 'X').sort((a, b) => a.order - b.order).map(p => p.finalIdx);
   const nextO = pieces.filter(p => p.owner === 'O').sort((a, b) => a.order - b.order).map(p => p.finalIdx);
   return { nextX, nextO, dropMap, maxDrop };
@@ -642,7 +725,6 @@ const AI = (() => {
 
   function minimax(aiQ, huQ, isMax, depth, maxDepth, alpha, beta, gravity, aiCd, huCd) {
     if (depth >= maxDepth) return evaluate(aiQ, huQ, isMax);
-
     const moves = avail(aiQ, huQ);
     const canRot = gravity && (aiQ.length + huQ.length >= 2) && (isMax ? !aiCd : !huCd);
 
@@ -661,7 +743,6 @@ const AI = (() => {
         for (const dir of ['cw', 'ccw']) {
           const { nextX: nAi, nextO: nHu } = simulateRotation(aiQ, huQ, dir);
           let val;
-          // 發動旋轉的一方優先判勝
           if (getWinningLine(nAi)) val = 100 - depth;
           else if (getWinningLine(nHu)) val = depth - 100;
           else val = minimax(nAi, nHu, false, depth + 1, maxDepth, alpha, beta, gravity, true, huCd);
@@ -708,29 +789,22 @@ const AI = (() => {
         for (const m of moves) if (getWinningLine(applyMove(aiQ, m))) return { type: 'move', index: m };
         if (canRot) {
           for (const dir of ['cw', 'ccw']) {
-            const { nextX: nAi } = simulateRotation(aiQ, huQ, dir);
-            if (getWinningLine(nAi)) return { type: 'rotate', dir };
+            if (getWinningLine(simulateRotation(aiQ, huQ, dir).nextX)) return { type: 'rotate', dir };
           }
         }
       }
-      if (canRot && Math.random() < 0.16) {
-        return { type: 'rotate', dir: Math.random() < 0.5 ? 'cw' : 'ccw' };
-      }
+      if (canRot && Math.random() < 0.16) return { type: 'rotate', dir: Math.random() < 0.5 ? 'cw' : 'ccw' };
       return { type: 'move', index: moves[Math.floor(Math.random() * moves.length)] };
     }
 
     if (diff === 'medium') {
-      // 1. 立即獲勝（落子或旋轉）
       for (const m of moves) if (getWinningLine(applyMove(aiQ, m))) return { type: 'move', index: m };
       if (canRot) {
         for (const dir of ['cw', 'ccw']) {
-          const { nextX: nAi } = simulateRotation(aiQ, huQ, dir);
-          if (getWinningLine(nAi)) return { type: 'rotate', dir };
+          if (getWinningLine(simulateRotation(aiQ, huQ, dir).nextX)) return { type: 'rotate', dir };
         }
       }
-      // 2. 擋住對手落子獲勝
       for (const m of moves) if (getWinningLine(applyMove(huQ, m))) return { type: 'move', index: m };
-      // 3. 偶爾旋轉打亂局勢（但避免轉完送對手贏）
       if (canRot && Math.random() < 0.24) {
         const safeDirs = ['cw', 'ccw'].filter(dir => !getWinningLine(simulateRotation(aiQ, huQ, dir).nextO));
         if (safeDirs.length) return { type: 'rotate', dir: safeDirs[Math.floor(Math.random() * safeDirs.length)] };
@@ -739,7 +813,6 @@ const AI = (() => {
       return { type: 'move', index: moves[Math.floor(Math.random() * moves.length)] };
     }
 
-    // 困難模式：完整 Alpha-Beta 推演（含旋轉分支）
     const maxDepth = gravity ? 5 : 6;
     let bestScore = -Infinity;
     let bestActions = [];
@@ -764,7 +837,6 @@ const AI = (() => {
         else if (s === bestScore) bestActions.push({ type: 'rotate', dir });
       }
     }
-
     return bestActions[Math.floor(Math.random() * bestActions.length)];
   }
 
@@ -830,6 +902,7 @@ const TurnTimer = (() => {
       if (Game.mode === 'online' && Game.turn !== Game.myRole) {
         if (diff <= -2500) {
           stop();
+          Net.sendAction(Game.step + 1, { type: 'TIMEOUT', winner: Game.myRole });
           finishRound(Game.myRole, null, '對手超時判負');
           return;
         }
@@ -850,7 +923,9 @@ function handleTurnTimeout() {
   if (Game.gameOver) return;
   const loser = Game.turn;
   const winner = loser === 'X' ? 'O' : 'X';
-  if (Game.mode === 'online') Net.send({ type: 'TIMEOUT', winner });
+  if (Game.mode === 'online') {
+    Net.sendAction(Game.step + 1, { type: 'TIMEOUT', winner });
+  }
   const msg = Game.mode === 'local'
     ? `${Game.players[loser].name} 超時判負`
     : (winner === Game.myRole ? '對手超時判負' : '時間耗盡判負');
@@ -858,30 +933,23 @@ function handleTurnTimeout() {
 }
 
 /* =================================================================
-   7. PeerJS P2P 連線 + 公開快速排位（8 秒優先真人配對 + 同步重力模式）
+   7. Firebase Realtime Database 連線引擎（4G/5G 必通、0.3秒秒配、切背景不斷局）
    ================================================================= */
 const Net = (() => {
-  const PREFIX_ROOM = 'inf-ttt-v2-';
-  const PREFIX_QM = 'inf-ttt-qm-v3-';
-  const QM_SLOTS = 6;
-  const ICE_SERVERS = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' }
-  ];
-
-  let peer = null;
-  let conn = null;
+  const clientId = getClientId();
   let roomCode = '';
   let isHost = false;
-  let pingTimer = null;
-  let lastPongAt = 0;
+  let roomUnsub = null;
+  let connUnsub = null;
+  let started = false;
+  let lastRoomSnapshot = null;
+  let lastEmoteTs = 0;
+  let processedStepKey = '';
+  let rematchAdvancingRound = 0;
 
   let qmActive = false;
   let qmMatched = false;
   let qmFallbackTimer = null;
-  let qmProbeTimer = null;
 
   function myHandshakeInfo() {
     const p = Cloud.getProfile();
@@ -891,6 +959,7 @@ const Net = (() => {
       elo: p.elo,
       skin: p.equippedSkin,
       fx: p.equippedFx,
+      winFx: p.equippedWinFx || 'laser',
       avatar: safeAv,
       frame: p.equippedFrame || 'none'
     };
@@ -903,181 +972,353 @@ const Net = (() => {
     return out;
   }
 
-  function cancelQuickMatch() {
+  async function clearQueueIfMine() {
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) return;
+    const { rtdb, dbMod } = ctx;
+    try {
+      await dbMod.runTransaction(dbMod.ref(rtdb, 'queue/open'), (cur) => {
+        if (cur && cur.hostId === clientId) return null;
+        return cur;
+      });
+    } catch (_) {}
+  }
+
+  function detachListeners() {
+    if (roomUnsub) { try { roomUnsub(); } catch (_) {} roomUnsub = null; }
+    if (connUnsub) { try { connUnsub(); } catch (_) {} connUnsub = null; }
+  }
+
+  async function cleanup() {
+    clearTimeout(qmFallbackTimer);
     qmActive = false;
     qmMatched = false;
-    clearTimeout(qmFallbackTimer);
-    clearTimeout(qmProbeTimer);
+    detachListeners();
+
+    const codeToClean = roomCode;
+    const wasHost = isHost;
+    const wasStarted = started;
+    roomCode = '';
+    started = false;
+    lastRoomSnapshot = null;
+    processedStepKey = '';
+    rematchAdvancingRound = 0;
+
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) return;
+    const { rtdb, dbMod } = ctx;
+    await clearQueueIfMine();
+
+    if (codeToClean) {
+      const rRef = dbMod.ref(rtdb, `rooms/${codeToClean}`);
+      try {
+        await dbMod.onDisconnect(rRef).cancel();
+        if (wasHost && !wasStarted) {
+          await dbMod.remove(rRef);
+        } else {
+          const onlineField = wasHost ? 'hostOnline' : 'guestOnline';
+          await dbMod.onDisconnect(dbMod.ref(rtdb, `rooms/${codeToClean}/${onlineField}`)).cancel();
+          await dbMod.update(rRef, { [onlineField]: false });
+        }
+      } catch (_) {}
+    }
+  }
+
+  function cancelQuickMatch() {
     cleanup();
   }
 
-  function cleanup() {
-    clearInterval(pingTimer);
-    clearTimeout(qmProbeTimer);
-    pingTimer = null;
-    if (conn) { try { conn.close(); } catch (_) {} conn = null; }
-    if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
+  async function measureLatency(rtdb, dbMod) {
+    const t0 = performance.now();
+    try {
+      await dbMod.get(dbMod.ref(rtdb, '.info/serverTimeOffset'));
+      const ms = Math.max(8, Math.round(performance.now() - t0));
+      UI.updatePing(ms);
+    } catch (_) {}
   }
 
-  function ensurePeerJS() {
-    if (typeof window.Peer === 'undefined') {
-      UI.toast('網路模組載入中，請確認網路連線');
-      return false;
-    }
-    return true;
-  }
+  function subscribeRoom(code, asHost, rtdb, dbMod) {
+    detachListeners();
+    roomCode = code;
+    isHost = asHost;
+    started = false;
+    lastEmoteTs = Date.now();
+    processedStepKey = '';
+    rematchAdvancingRound = 0;
 
-  function bindConnection(c, isQuickMatch = false) {
-    conn = c;
-    lastPongAt = Date.now();
+    const rRef = dbMod.ref(rtdb, `rooms/${code}`);
+    const onlineField = asHost ? 'hostOnline' : 'guestOnline';
+    const onlineRef = dbMod.ref(rtdb, `rooms/${code}/${onlineField}`);
 
-    conn.on('open', () => {
-      UI.hideReconnect();
-      UI.setNetStatus('ok', 'P2P 已連線');
-      startHeartbeat();
-      send({ type: 'HELLO', profile: myHandshakeInfo(), qm: isQuickMatch });
+    // 監聽與 Firebase 雲端的即時連線狀態（切出去回訊息回來會自動恢復）
+    const infoConnRef = dbMod.ref(rtdb, '.info/connected');
+    connUnsub = dbMod.onValue(infoConnRef, (snap) => {
+      const connected = snap.val() === true;
+      if (connected) {
+        if (started) {
+          dbMod.onDisconnect(onlineRef).set(false).catch(() => {});
+          dbMod.set(onlineRef, true).catch(() => {});
+        } else if (asHost) {
+          dbMod.onDisconnect(rRef).remove().catch(() => {});
+        }
+        measureLatency(rtdb, dbMod);
+      } else if (started) {
+        UI.setNetStatus('warn', '網路重連中...');
+      }
     });
 
-    conn.on('data', handlePacket);
-    conn.on('close', () => handleDisconnect('對手已離線或連線中斷'));
-    conn.on('error', () => handleDisconnect('網路傳輸異常'));
-  }
-
-  function startHeartbeat() {
-    clearInterval(pingTimer);
-    lastPongAt = Date.now();
-    pingTimer = setInterval(() => {
-      if (!conn || !conn.open) return;
-      if (Date.now() - lastPongAt > 10000) {
-        handleDisconnect('連線逾時');
+    roomUnsub = dbMod.onValue(rRef, (snap) => {
+      const room = snap.val();
+      if (!room) {
+        if (started && Game.mode === 'online') {
+          UI.showReconnect('房間已關閉');
+        }
         return;
       }
-      send({ type: 'PING', ts: Date.now() });
-    }, 3000);
-  }
-
-  function handleDisconnect(msg) {
-    clearInterval(pingTimer);
-    TurnTimer.stop();
-    UI.setNetStatus('err', '已斷線');
-    if (Game.mode === 'online' && document.getElementById('screen-game').classList.contains('active')) {
-      UI.showReconnect(msg);
-    }
-  }
-
-  function send(payload) {
-    if (conn && conn.open) conn.send(payload);
-  }
-
-  function handlePacket(data) {
-    if (!data || typeof data !== 'object') return;
-    lastPongAt = Date.now();
-
-    switch (data.type) {
-      case 'PING':
-        send({ type: 'PONG', ts: data.ts });
-        break;
-      case 'PONG':
-        UI.updatePing(Math.max(1, Date.now() - data.ts));
-        break;
-      case 'HELLO': {
-        if (!isHost) break;
-        const opp = data.profile || { name: '對手', elo: 1000, skin: 'classic', fx: 'confetti', avatar: '', frame: 'none' };
-        const me = myHandshakeInfo();
-        const useBlitz = data.qm ? true : document.getElementById('toggle-online-blitz').checked;
-        const useBlind = data.qm ? false : document.getElementById('toggle-online-blind').checked;
-        const useGravity = data.qm ? false : document.getElementById('toggle-online-gravity').checked;
-        Game.players.X = me;
-        Game.players.O = opp;
-        send({ type: 'START', players: Game.players, blitz: useBlitz, blind: useBlind, gravity: useGravity });
-        UI.closeModal('modal-quickmatch');
-        startGame('online', 'X', useBlitz, useBlind, useGravity);
-        break;
-      }
-      case 'START':
-        qmMatched = true;
-        qmActive = false;
-        clearTimeout(qmFallbackTimer);
-        if (data.players) Game.players = data.players;
-        UI.closeModal('modal-quickmatch');
-        startGame('online', 'O', Boolean(data.blitz), Boolean(data.blind), Boolean(data.gravity));
-        break;
-      case 'MOVE':
-        if (Game.gameOver || Game.isLocked || data.step !== Game.step + 1 || Game.turn === Game.myRole) return;
-        executeMove(data.index);
-        break;
-      case 'ROTATE':
-        if (!Game.gravity || Game.gameOver || Game.isLocked || data.step !== Game.step + 1 || Game.turn === Game.myRole) return;
-        if (data.dir !== 'cw' && data.dir !== 'ccw') return;
-        executeRotate(data.dir);
-        break;
-      case 'EMOTE': {
-        const oppRole = Game.myRole === 'X' ? 'O' : 'X';
-        if (typeof data.text === 'string') UI.showEmote(oppRole, data.text.slice(0, 12));
-        break;
-      }
-      case 'TIMEOUT':
-        if (!Game.gameOver && (data.winner === 'X' || data.winner === 'O')) {
-          finishRound(data.winner, null, data.winner === Game.myRole ? '對手超時判負' : '時間耗盡判負');
-        }
-        break;
-      case 'REMATCH_REQ':
-        Game.rematchPeer = true;
-        if (Game.rematchMe) nextRound();
-        else {
-          UI.toast('對手想再來一局！');
-          const btn = document.getElementById('btn-play-again');
-          if (btn) btn.textContent = '對手已準備 · 點此開局';
-        }
-        break;
-      case 'RESTART_NOW':
-        Game.roundNum = data.roundNum || Game.roundNum + 1;
-        resetRound();
-        UI.toast('對手已重新開始本局');
-        break;
-    }
-  }
-
-  function createRoom() {
-    if (!ensurePeerJS()) return;
-    cancelQuickMatch();
-    isHost = true;
-    roomCode = genCode();
-    UI.showWaitStep(roomCode, '正在註冊 4 碼房號...');
-
-    peer = new window.Peer(PREFIX_ROOM + roomCode, { debug: 0, config: { iceServers: ICE_SERVERS } });
-    peer.on('open', () => UI.setWaitStatus('房間已就緒，等待朋友加入...'));
-    peer.on('connection', (incoming) => {
-      if (conn && conn.open) { incoming.close(); return; }
-      UI.setWaitStatus('朋友已連線，同步設定中...');
-      bindConnection(incoming, false);
-    });
-    peer.on('error', (err) => {
-      if (err.type === 'unavailable-id') createRoom();
-      else UI.setWaitStatus('建立失敗，請確認網路狀態');
+      lastRoomSnapshot = room;
+      syncRoomState(room, rtdb, dbMod);
     });
   }
 
-  function joinRoom(code) {
-    if (!ensurePeerJS()) return;
-    const clean = code.trim().toUpperCase();
+  function syncRoomState(room, rtdb, dbMod) {
+    if (!room) return;
+
+    // 1. 對手剛加入 -> 開局
+    if (!started && room.status === 'playing' && room.players?.X && room.players?.O) {
+      started = true;
+      qmMatched = true;
+      qmActive = false;
+      clearTimeout(qmFallbackTimer);
+      clearQueueIfMine();
+
+      // 開局後取消整房自動刪除，改為離線狀態標記（方便雙方切畫面重連）
+      const rRef = dbMod.ref(rtdb, `rooms/${roomCode}`);
+      const onlineField = isHost ? 'hostOnline' : 'guestOnline';
+      dbMod.onDisconnect(rRef).cancel().catch(() => {});
+      dbMod.onDisconnect(dbMod.ref(rtdb, `rooms/${roomCode}/${onlineField}`)).set(false).catch(() => {});
+      dbMod.set(dbMod.ref(rtdb, `rooms/${roomCode}/${onlineField}`), true).catch(() => {});
+
+      Game.players.X = room.players.X;
+      Game.players.O = room.players.O;
+      const rules = room.rules || {};
+      UI.closeModal('modal-quickmatch');
+      startGame('online', isHost ? 'X' : 'O', Boolean(rules.blitz), Boolean(rules.blind), Boolean(rules.gravity));
+      measureLatency(rtdb, dbMod);
+      return;
+    }
+
+    if (!started || Game.mode !== 'online') return;
+
+    // 2. 檢查對手在線狀態
+    const peerOnline = isHost ? room.guestOnline !== false : room.hostOnline !== false;
+    if (!peerOnline) {
+      UI.setNetStatus('warn', '對手暫時離線');
+      UI.showReconnect('對手切出畫面或網路不穩，等待恢復中...');
+    } else {
+      UI.hideReconnect();
+      UI.setNetStatus('ok', '雲端即時同步');
+    }
+
+    // 3. 檢查表情氣泡
+    if (room.emote && room.emote.ts > lastEmoteTs) {
+      lastEmoteTs = room.emote.ts;
+      if (room.emote.role !== Game.myRole && typeof room.emote.text === 'string') {
+        UI.showEmote(room.emote.role, room.emote.text.slice(0, 12));
+      }
+    }
+
+    // 4. 檢查是否進入新一局（重新開始或雙方同意再來一局）
+    const remoteRound = Number(room.roundNum || 1);
+    if (remoteRound > Game.roundNum) {
+      Game.roundNum = remoteRound;
+      processedStepKey = '';
+      resetRound();
+      UI.toast('開始新一局！');
+      return;
+    }
+
+    // 5. 檢查雙方「再來一局」準備狀態
+    const peerRole = Game.myRole === 'X' ? 'O' : 'X';
+    const rem = room.rematch || {};
+    if (rem[peerRole] && !Game.rematchPeer) {
+      Game.rematchPeer = true;
+      if (!Game.rematchMe) {
+        UI.toast('對手想再來一局！');
+        const btn = document.getElementById('btn-play-again');
+        if (btn) btn.textContent = '對手已準備 · 點此開局';
+      }
+    }
+    if (rem.X && rem.O && isHost && rematchAdvancingRound !== Game.roundNum) {
+      rematchAdvancingRound = Game.roundNum;
+      dbMod.update(dbMod.ref(rtdb, `rooms/${roomCode}`), {
+        roundNum: Game.roundNum + 1,
+        rematch: { X: false, O: false }
+      }).catch(() => {});
+      return;
+    }
+
+    // 6. 同步本局最新落子 / 旋轉 / 超時事件
+    drainPendingActions();
+  }
+
+  function drainPendingActions() {
+    if (!lastRoomSnapshot || Game.mode !== 'online' || Game.gameOver || Game.isLocked) return;
+    const actions = lastRoomSnapshot.rounds?.[Game.roundNum];
+    if (!actions) return;
+
+    const nextStep = Game.step + 1;
+    const act = actions[nextStep];
+    if (!act) return;
+
+    const key = `${Game.roundNum}:${nextStep}`;
+    if (processedStepKey === key) return;
+    processedStepKey = key;
+
+    if (act.type === 'MOVE' && typeof act.index === 'number') {
+      executeMove(act.index);
+    } else if (act.type === 'ROTATE' && (act.dir === 'cw' || act.dir === 'ccw')) {
+      executeRotate(act.dir);
+    } else if (act.type === 'TIMEOUT' && (act.winner === 'X' || act.winner === 'O')) {
+      finishRound(act.winner, null, act.winner === Game.myRole ? '對手超時判負' : '時間耗盡判負');
+    }
+  }
+
+  async function sendAction(step, payload) {
+    if (!roomCode) return;
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) return;
+    const { rtdb, dbMod } = ctx;
+    processedStepKey = `${Game.roundNum}:${step}`;
+    dbMod.set(dbMod.ref(rtdb, `rooms/${roomCode}/rounds/${Game.roundNum}/${step}`), {
+      ...payload,
+      ts: Date.now()
+    }).catch(() => {});
+  }
+
+  async function sendEmote(text) {
+    if (!roomCode) return;
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) return;
+    const { rtdb, dbMod } = ctx;
+    dbMod.set(dbMod.ref(rtdb, `rooms/${roomCode}/emote`), {
+      role: Game.myRole,
+      text,
+      ts: Date.now()
+    }).catch(() => {});
+  }
+
+  async function requestRematch() {
+    if (!roomCode) return;
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) return;
+    const { rtdb, dbMod } = ctx;
+    await dbMod.set(dbMod.ref(rtdb, `rooms/${roomCode}/rematch/${Game.myRole}`), true).catch(() => {});
+  }
+
+  async function requestRestart() {
+    if (!roomCode) return;
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) return;
+    const { rtdb, dbMod } = ctx;
+    const nextR = Game.roundNum + 1;
+    Game.roundNum = nextR;
+    processedStepKey = '';
+    resetRound();
+    await dbMod.update(dbMod.ref(rtdb, `rooms/${roomCode}`), {
+      roundNum: nextR,
+      rematch: { X: false, O: false }
+    }).catch(() => {});
+    UI.toast('已同步重新開局');
+  }
+
+  /** 建立好友 4 碼房間 */
+  async function createRoom() {
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) { UI.toast('請先於 cloud.js 填入 Firebase 金鑰'); return; }
+    const { rtdb, dbMod } = ctx;
+    await cleanup();
+
+    const code = genCode();
+    UI.showWaitStep(code, '正在建立雲端房間...');
+
+    const rules = {
+      blitz: document.getElementById('toggle-online-blitz').checked,
+      blind: document.getElementById('toggle-online-blind').checked,
+      gravity: document.getElementById('toggle-online-gravity').checked
+    };
+
+    try {
+      const rRef = dbMod.ref(rtdb, `rooms/${code}`);
+      const txRes = await dbMod.runTransaction(rRef, (cur) => {
+        if (cur && cur.status === 'playing' && (Date.now() - (cur.createdAt || 0) < 3600000)) {
+          return; // 撞號重抽
+        }
+        return {
+          hostId: clientId,
+          status: 'waiting',
+          hostOnline: true,
+          guestOnline: false,
+          rules,
+          players: { X: myHandshakeInfo() },
+          roundNum: 1,
+          rematch: { X: false, O: false },
+          createdAt: Date.now()
+        };
+      });
+
+      if (!txRes.committed) {
+        createRoom();
+        return;
+      }
+
+      UI.setWaitStatus('房間已就緒（4G/5G 皆可秒連），等待朋友加入...');
+      subscribeRoom(code, true, rtdb, dbMod);
+    } catch (err) {
+      UI.setWaitStatus('建立失敗，請確認已發佈 Realtime Database 規則');
+    }
+  }
+
+  /** 加入好友 4 碼房間（Transaction 防止第 3 人擠入） */
+  async function joinRoom(rawCode) {
+    const clean = rawCode.trim().toUpperCase();
     if (clean.length !== 4) { UI.setJoinStatus('請輸入 4 碼房號'); return; }
-    cancelQuickMatch();
-    isHost = false;
-    roomCode = clean;
-    UI.setJoinStatus(`正在連線至房間 ${roomCode}...`);
 
-    peer = new window.Peer(undefined, { debug: 0, config: { iceServers: ICE_SERVERS } });
-    peer.on('open', () => {
-      bindConnection(peer.connect(PREFIX_ROOM + roomCode, { reliable: true }), false);
-    });
-    peer.on('error', (err) => {
-      UI.setJoinStatus(err.type === 'peer-unavailable' ? '找不到該房間，請確認房號' : '連線失敗，請稍後再試');
-    });
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) { UI.toast('請先於 cloud.js 填入 Firebase 金鑰'); return; }
+    const { rtdb, dbMod } = ctx;
+    await cleanup();
+
+    UI.setJoinStatus(`正在連入房間 ${clean}...`);
+    try {
+      const rRef = dbMod.ref(rtdb, `rooms/${clean}`);
+      let failReason = '';
+      const txRes = await dbMod.runTransaction(rRef, (cur) => {
+        if (!cur) { failReason = '找不到該房間，請確認房號'; return; }
+        if (cur.status !== 'waiting') { failReason = '該房間已滿人或已開局'; return; }
+        if (cur.hostId === clientId) { failReason = '不能加入自己建立的房間'; return; }
+        return {
+          ...cur,
+          guestId: clientId,
+          guestOnline: true,
+          status: 'playing',
+          players: { ...(cur.players || {}), O: myHandshakeInfo() }
+        };
+      });
+
+      if (!txRes.committed) {
+        UI.setJoinStatus(failReason || '無法加入該房間');
+        return;
+      }
+
+      subscribeRoom(clean, false, rtdb, dbMod);
+    } catch (_) {
+      UI.setJoinStatus('連線失敗，請確認網路與資料庫規則');
+    }
   }
 
-  function startQuickMatch() {
-    cancelQuickMatch();
+  /** 0.3 秒原子搶單公開快速排位（8 秒內優先配對真人，無縫擬真補位） */
+  async function startQuickMatch() {
+    await cleanup();
     UI.openModal('modal-quickmatch');
     document.getElementById('qm-status').textContent = '優先搜尋在線真人對手中...';
     qmActive = true;
@@ -1088,120 +1329,142 @@ const Net = (() => {
       launchQuickBotMatch();
     }, QUICK_MATCH_WAIT_MS);
 
-    if (typeof window.Peer === 'undefined') return;
-    probeQuickSlot(0);
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) return; // 未設定 Firebase 時仍會於 8 秒後補位擬真對手
+    const { rtdb, dbMod } = ctx;
+
+    try {
+      await attemptAtomicMatch(rtdb, dbMod, 0);
+    } catch (_) {
+      // 保留 fallback 計時器正常接手
+    }
   }
 
-  function probeQuickSlot(slotIdx) {
-    if (!qmActive || qmMatched || slotIdx >= QM_SLOTS) return;
-    cleanup();
-    const slotId = PREFIX_QM + slotIdx;
-    isHost = true;
-    roomCode = `QM0${slotIdx + 1}`;
+  async function attemptAtomicMatch(rtdb, dbMod, attempt) {
+    if (!qmActive || qmMatched || attempt > 2) return;
 
-    peer = new window.Peer(slotId, { debug: 0, config: { iceServers: ICE_SERVERS } });
-    peer.on('connection', (incoming) => {
-      if (qmMatched || (conn && conn.open)) {
-        incoming.on('open', () => {
-          incoming.send({ type: 'BUSY' });
-          setTimeout(() => { try { incoming.close(); } catch (_) {} }, 120);
-        });
-        return;
+    // 預先準備一間備用房號，萬一排隊池空著可直接掛上去
+    const myCode = genCode();
+    const myRoomRef = dbMod.ref(rtdb, `rooms/${myCode}`);
+    await dbMod.set(myRoomRef, {
+      hostId: clientId,
+      status: 'waiting',
+      hostOnline: true,
+      guestOnline: false,
+      rules: { blitz: true, blind: false, gravity: false },
+      players: { X: myHandshakeInfo() },
+      roundNum: 1,
+      rematch: { X: false, O: false },
+      createdAt: Date.now()
+    });
+
+    if (!qmActive || qmMatched) {
+      dbMod.remove(myRoomRef).catch(() => {});
+      return;
+    }
+
+    let claimedCode = null;
+    const queueRef = dbMod.ref(rtdb, 'queue/open');
+    const txRes = await dbMod.runTransaction(queueRef, (cur) => {
+      const fresh = cur && cur.roomCode && cur.hostId !== clientId && (Date.now() - (cur.ts || 0) < 20000);
+      if (fresh) {
+        claimedCode = cur.roomCode;
+        return null; // 搶下對手並清空佇列
       }
-      qmMatched = true;
-      qmActive = false;
-      clearTimeout(qmFallbackTimer);
-      isHost = true;
-      bindConnection(incoming, true);
+      claimedCode = null;
+      return { hostId: clientId, roomCode: myCode, ts: Date.now() };
     });
 
-    peer.on('error', (err) => {
-      if (!qmActive || qmMatched) return;
-      if (err.type === 'unavailable-id') connectQuickSlot(slotIdx);
-    });
-  }
+    if (!qmActive || qmMatched) {
+      dbMod.remove(myRoomRef).catch(() => {});
+      clearQueueIfMine();
+      return;
+    }
 
-  function connectQuickSlot(slotIdx) {
-    if (!qmActive || qmMatched) return;
-    cleanup();
-    isHost = false;
-    roomCode = `QM0${slotIdx + 1}`;
-    const slotId = PREFIX_QM + slotIdx;
-
-    peer = new window.Peer(undefined, { debug: 0, config: { iceServers: ICE_SERVERS } });
-    peer.on('open', () => {
-      if (!qmActive || qmMatched) return;
-      const c = peer.connect(slotId, { reliable: true });
-      let handled = false;
-
-      qmProbeTimer = setTimeout(() => {
-        if (!handled && qmActive && !qmMatched) probeQuickSlot(slotIdx + 1);
-      }, 1100);
-
-      c.on('open', () => {
-        if (!qmActive || qmMatched) { c.close(); return; }
-        c.on('data', (msg) => {
-          if (msg && msg.type === 'BUSY') {
-            handled = true;
-            clearTimeout(qmProbeTimer);
-            c.close();
-            probeQuickSlot(slotIdx + 1);
-            return;
-          }
-          handlePacket(msg);
-        });
-        conn = c;
-        lastPongAt = Date.now();
-        c.on('close', () => handleDisconnect('對手已離線'));
-        c.on('error', () => handleDisconnect('網路異常'));
-        startHeartbeat();
-        c.send({ type: 'HELLO', profile: myHandshakeInfo(), qm: true });
+    if (txRes.committed && claimedCode) {
+      // 成功搶到真人！刪掉自己多餘的備用房，立刻連進對手房間
+      dbMod.remove(myRoomRef).catch(() => {});
+      const targetRef = dbMod.ref(rtdb, `rooms/${claimedCode}`);
+      const joinTx = await dbMod.runTransaction(targetRef, (cur) => {
+        if (!cur || cur.status !== 'waiting' || cur.hostId === clientId) return;
+        return {
+          ...cur,
+          guestId: clientId,
+          guestOnline: true,
+          status: 'playing',
+          players: { ...(cur.players || {}), O: myHandshakeInfo() }
+        };
       });
 
-      c.on('error', () => {
-        if (!handled && qmActive && !qmMatched) {
-          handled = true;
-          clearTimeout(qmProbeTimer);
-          probeQuickSlot(slotIdx + 1);
-        }
-      });
-    });
+      if (joinTx.committed) {
+        subscribeRoom(claimedCode, false, rtdb, dbMod);
+      } else {
+        // 對手剛好在毫秒前離線，自動重試一次
+        await attemptAtomicMatch(rtdb, dbMod, attempt + 1);
+      }
+      return;
+    }
+
+    // 目前排隊池沒人 -> 我已掛上佇列，監聽自己的房間等下一位真人秒連
+    subscribeRoom(myCode, true, rtdb, dbMod);
   }
 
   function launchQuickBotMatch() {
-    qmActive = false;
-    qmMatched = true;
-    clearTimeout(qmFallbackTimer);
     cleanup();
-
     const p = Cloud.getProfile();
     const names = ['Kai_09', 'Momo', 'Lin.Z', 'Yuki', 'Ethan', 'Sora', 'Nora_tw', 'Leo.K', 'Hana', 'Ray_77', 'Chloe', 'Jayden', 'Toby', 'Mina'];
     const botName = names[Math.floor(Math.random() * names.length)];
     const botElo = Math.max(720, Math.min(2200, p.elo + Math.round((Math.random() - 0.5) * 150)));
     const botSkin = SKINS[Math.floor(Math.random() * SKINS.length)].id;
     const botFx = EFFECTS[Math.floor(Math.random() * EFFECTS.length)].id;
+    const botWinFx = WIN_FX[Math.floor(Math.random() * WIN_FX.length)].id;
     const botFrame = FRAMES[Math.floor(Math.random() * FRAMES.length)].id;
 
     const myRole = Math.random() < 0.5 ? 'X' : 'O';
     const oppRole = myRole === 'X' ? 'O' : 'X';
     Game.players[myRole] = myHandshakeInfo();
-    Game.players[oppRole] = { name: botName, elo: botElo, skin: botSkin, fx: botFx, avatar: '', frame: botFrame };
+    Game.players[oppRole] = { name: botName, elo: botElo, skin: botSkin, fx: botFx, winFx: botWinFx, avatar: '', frame: botFrame };
 
     UI.closeModal('modal-quickmatch');
     startGame('quickbot', myRole, true, false, false);
   }
 
-  function reconnect() {
+  async function reconnect() {
     if (!roomCode) return;
-    UI.toast('正在重新連線...');
-    if (isHost) createRoom(); else joinRoom(roomCode);
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx) return;
+    const { rtdb, dbMod } = ctx;
+    UI.toast('正在重新同步盤面...');
+    try {
+      const snap = await dbMod.get(dbMod.ref(rtdb, `rooms/${roomCode}`));
+      if (snap.exists()) {
+        lastRoomSnapshot = snap.val();
+        syncRoomState(lastRoomSnapshot, rtdb, dbMod);
+      }
+      measureLatency(rtdb, dbMod);
+    } catch (_) {
+      UI.toast('同步失敗，請檢查網路');
+    }
   }
 
-  return { createRoom, joinRoom, startQuickMatch, cancelQuickMatch, reconnect, send, cleanup, getRoomCode: () => roomCode };
+  return {
+    createRoom,
+    joinRoom,
+    startQuickMatch,
+    cancelQuickMatch,
+    reconnect,
+    sendAction,
+    sendEmote,
+    requestRematch,
+    requestRestart,
+    drainPendingActions,
+    cleanup,
+    getRoomCode: () => roomCode
+  };
 })();
 
 /* =================================================================
-   8. UI 渲染、重力按鈕狀態、4 分頁外觀工作室、排行榜
+   8. UI 渲染、單方消失提示、6 種連線動畫、5 分頁外觀、管理員後台
    ================================================================= */
 const UI = (() => {
   const boardEl = document.getElementById('board');
@@ -1247,7 +1510,7 @@ const UI = (() => {
     setTimeout(() => ghost.remove(), 310);
 
     const pos = getCellCenter(index);
-    Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), pInfo.fx, 1.05);
+    Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), pInfo.fx, 1.08);
   }
 
   function flashBlockedCell(index) {
@@ -1306,8 +1569,8 @@ const UI = (() => {
   }
 
   /**
-   * 渲染棋盤
-   * opts.forceRebuild: 重力旋轉後整盤重繪（無 popIn，依 dropMap 執行重力滑落）
+   * 渲染棋盤 + 單方回合制「即將消失棋子」提示特效
+   * 僅在「輪到你的回合」且「你場上已有 3 顆棋子」時顯現，絕不與敵方提示重疊
    */
   function renderBoard(queues = Game.queues, newlyPlacedIndex = -1, opts = {}) {
     const cells = boardEl.children;
@@ -1316,6 +1579,16 @@ const UI = (() => {
     const now = Date.now();
 
     boardEl.classList.toggle('revealed', Game.gameOver || Game.isReplaying);
+
+    let warnIdx = -1;
+    let warnOwner = '';
+    if (!Game.gameOver && !Game.isReplaying && !Game.blind && !Game.isLocked && isHumanTurn()) {
+      const activeQ = queues[Game.turn];
+      if (activeQ && activeQ.length === 3) {
+        warnIdx = activeQ[0];
+        warnOwner = Game.turn;
+      }
+    }
 
     for (let i = 0; i < 9; i++) {
       const cell = cells[i];
@@ -1345,10 +1618,8 @@ const UI = (() => {
             svg.style.setProperty('--drop-from', `${-dropRows * stepPx}px`);
             svg.classList.add('gravity-drop');
           } else {
-            // 原地未掉落的棋子維持靜止，避免旋轉後重新跳出
             svg.style.animation = 'none';
           }
-          // 盲棋模式：維持原本已經隱形的棋子不洩漏
           if (Game.blind && !Game.gameOver && !Game.isReplaying) {
             const qOrder = owner === 'X' ? idxX : idxO;
             const ts = Game.placedAt[owner]?.[qOrder] || 0;
@@ -1362,6 +1633,10 @@ const UI = (() => {
       }
 
       cell.classList.toggle('occupied', Boolean(owner));
+      const isWarn = i === warnIdx;
+      cell.classList.toggle('vanish-warn', isWarn);
+      cell.classList.toggle('warn-x', isWarn && warnOwner === 'X');
+      cell.classList.toggle('warn-o', isWarn && warnOwner === 'O');
     }
 
     updateBars('dots-x', queues.X.length, 'filled-x');
@@ -1392,17 +1667,83 @@ const UI = (() => {
     for (let i = 0; i < 3; i++) bars[i].classList.toggle(cls, i < count);
   }
 
+  /** 6 種勝利連線動畫 */
   function drawWinLine(line, winner) {
     if (!line) return;
     const wrapRect = boardWrap.getBoundingClientRect();
-    const p1 = getCellCenter(line[0]);
-    const p2 = getCellCenter(line[2]);
-    const color = resolvePieceColor(winner, Game.players[winner].skin);
+    const pts = line.map(idx => {
+      const c = getCellCenter(idx);
+      return { x: c.x - wrapRect.left, y: c.y - wrapRect.top, absX: c.x, absY: c.y };
+    });
+    const p1 = pts[0];
+    const p2 = pts[2];
+    const pInfo = Game.players[winner];
+    const color = resolvePieceColor(winner, pInfo.skin);
+    const style = pInfo.winFx || 'laser';
 
-    winSvg.innerHTML = `<line class="win-line-path"
-      x1="${p1.x - wrapRect.left}" y1="${p1.y - wrapRect.top}"
-      x2="${p2.x - wrapRect.left}" y2="${p2.y - wrapRect.top}"
-      stroke="${color}" />`;
+    if (style === 'laser') {
+      winSvg.innerHTML = `
+        <line class="win-line-outer" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${color}" stroke-width="22" />
+        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${color}" stroke-width="10" />
+        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#ffffff" stroke-width="3.6" />
+      `;
+      return;
+    }
+
+    if (style === 'lightning') {
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const segs = 8;
+      const poly = [`${p1.x},${p1.y}`];
+      for (let s = 1; s < segs; s++) {
+        const t = s / segs;
+        const offset = (s % 2 === 0 ? 1 : -1) * (8 + Math.random() * 8);
+        poly.push(`${(p1.x + dx * t + nx * offset).toFixed(1)},${(p1.y + dy * t + ny * offset).toFixed(1)}`);
+      }
+      poly.push(`${p2.x},${p2.y}`);
+      const ptsStr = poly.join(' ');
+      winSvg.innerHTML = `
+        <polyline class="win-line-outer" points="${ptsStr}" stroke="#f59e0b" stroke-width="15" />
+        <polyline class="win-line-bolt"  points="${ptsStr}" stroke="${color}" stroke-width="6.5" />
+        <polyline class="win-line-bolt"  points="${ptsStr}" stroke="#fef9c3" stroke-width="2.4" />
+      `;
+      pts.forEach(pt => Particles.spawnEffect(pt.absX, pt.absY, '#f59e0b', 'lightning', 0.75));
+      return;
+    }
+
+    if (style === 'prism') {
+      winSvg.innerHTML = `
+        <line class="win-line-outer" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#grad-win-prism)" stroke-width="20" />
+        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#grad-win-prism)" stroke-width="10" />
+      `;
+      pts.forEach((pt, i) => setTimeout(() => Particles.spawnEffect(pt.absX, pt.absY, color, 'confetti', 0.65), i * 90));
+      return;
+    }
+
+    if (style === 'flame') {
+      winSvg.innerHTML = `
+        <line class="win-line-outer" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#grad-win-flame)" stroke-width="20" />
+        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="url(#grad-win-flame)" stroke-width="10" />
+        <line class="win-line-core"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#fef08a" stroke-width="3.2" />
+      `;
+      pts.forEach((pt, i) => setTimeout(() => Particles.spawnEffect(pt.absX, pt.absY, '#f97316', 'ember', 0.9), i * 85));
+      return;
+    }
+
+    if (style === 'pulse') {
+      const ringsHtml = pts.map((pt, i) =>
+        `<circle class="win-node-ring" cx="${pt.x}" cy="${pt.y}" r="24" stroke="${color}" style="animation-delay:${i * 0.1}s" />`
+      ).join('');
+      winSvg.innerHTML = `
+        <line class="win-line-outer" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${color}" stroke-width="14" />
+        <line class="win-line-dash"  x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${color}" stroke-width="7.5" />
+        ${ringsHtml}
+      `;
+      return;
+    }
+
+    winSvg.innerHTML = `<line class="win-line-path" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${color}" />`;
   }
 
   function showEmote(role, text) {
@@ -1460,18 +1801,20 @@ const UI = (() => {
     const p = Cloud.getProfile();
 
     const map = {
-      skins:   { list: SKINS,   eqKey: 'equippedSkin' },
-      effects: { list: EFFECTS, eqKey: 'equippedFx' },
-      themes:  { list: THEMES,  eqKey: 'equippedTheme' },
-      frames:  { list: FRAMES,  eqKey: 'equippedFrame' }
+      skins:   { list: SKINS,   eqKey: 'equippedSkin',  def: 'classic' },
+      effects: { list: EFFECTS, eqKey: 'equippedFx',    def: 'confetti' },
+      winfx:   { list: WIN_FX,  eqKey: 'equippedWinFx', def: 'laser' },
+      themes:  { list: THEMES,  eqKey: 'equippedTheme', def: 'midnight' },
+      frames:  { list: FRAMES,  eqKey: 'equippedFrame', def: 'none' }
     };
-    const { list, eqKey } = map[tab] || map.skins;
+    const { list, eqKey, def } = map[tab] || map.skins;
 
     grid.innerHTML = list.map(item => {
-      const equipped = (p[eqKey] || (tab === 'frames' ? 'none' : '')) === item.id;
+      const equipped = (p[eqKey] || def) === item.id;
       let preview = '';
       if (tab === 'skins')        preview = `${renderPieceSVG('X', item.id)}${renderPieceSVG('O', item.id)}`;
       else if (tab === 'effects') preview = renderEffectIcon(item.id);
+      else if (tab === 'winfx')   preview = renderWinFxPreview(item.id);
       else if (tab === 'themes')  preview = renderThemePreview(item.id);
       else                        preview = renderAvatarHTML(p.avatar, item.id, p.name, 'avatar-md');
 
@@ -1575,11 +1918,88 @@ const UI = (() => {
     `;
 
     document.getElementById('acc-name-input').value = p.name;
+
+    const uidRow = document.getElementById('acc-uid-row');
+    if (user) {
+      uidRow.style.display = 'flex';
+      document.getElementById('acc-uid-text').textContent = `UID: ${user.uid}`;
+    } else {
+      uidRow.style.display = 'none';
+    }
+
+    document.getElementById('btn-open-admin').style.display = Cloud.isAdmin() ? 'inline-flex' : 'none';
     document.getElementById('acc-auth-section').style.display = (ready && !user) ? 'block' : 'none';
     document.getElementById('btn-logout').style.display = (ready && user) ? 'inline-flex' : 'none';
     document.getElementById('acc-cloud-tip').textContent = ready
       ? (user ? '照片頭像、造型偏好與 ELO 段位皆已雲端同步' : '登入雲端帳號以跨裝置保存段位與參與全球排行')
       : '尚未填入 Firebase 金鑰（於 cloud.js 設定即可開啟雲端）';
+  }
+
+  /* 管理員積分後台 */
+  let adminCache = [];
+
+  function renderAdminList(keyword = '') {
+    const listEl = document.getElementById('admin-list');
+    const q = keyword.trim().toLowerCase();
+    const filtered = q
+      ? adminCache.filter(u => u.name.toLowerCase().includes(q) || u.uid.toLowerCase().includes(q))
+      : adminCache;
+
+    document.getElementById('admin-count').textContent = `${filtered.length} 位玩家`;
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="muted-center">找不到符合條件的玩家</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered.map(u => {
+      const rk = getRankInfo(u.elo);
+      return `<div class="admin-card" data-uid="${escapeHTML(u.uid)}">
+        <div class="admin-card-head">
+          <div class="admin-user-left">
+            ${renderAvatarHTML(u.avatar, u.frame, u.name, 'avatar-sm')}
+            <div style="min-width:0">
+              <div class="admin-user-name">${escapeHTML(u.name)}</div>
+              <div class="admin-user-uid">${escapeHTML(u.uid.slice(0, 12))}...</div>
+            </div>
+          </div>
+          <span style="font-size:0.74rem;font-weight:800;color:${rk.color}">${rk.label}</span>
+        </div>
+        <div class="admin-controls">
+          <div class="admin-field">
+            <label>ELO 積分</label>
+            <input type="number" class="admin-input" data-field="elo" value="${u.elo}" min="0" max="9999" />
+          </div>
+          <div class="admin-field">
+            <label>勝場</label>
+            <input type="number" class="admin-input" data-field="wins" value="${u.wins}" min="0" max="99999" />
+          </div>
+          <div class="admin-field">
+            <label>敗場</label>
+            <input type="number" class="admin-input" data-field="losses" value="${u.losses}" min="0" max="99999" />
+          </div>
+          <button class="btn btn-sm btn-primary" data-admin-save="${escapeHTML(u.uid)}" type="button">儲存</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  async function openAdminModal() {
+    if (!Cloud.isAdmin()) { toast('沒有管理員權限'); return; }
+    closeModal('modal-account');
+    openModal('modal-admin');
+    document.getElementById('admin-search').value = '';
+    document.getElementById('admin-list').innerHTML = '<div class="muted-center">讀取玩家資料中...</div>';
+    try {
+      adminCache = await Cloud.adminFetchUsers();
+      renderAdminList('');
+    } catch (err) {
+      document.getElementById('admin-list').innerHTML = `<div class="muted-center">讀取失敗：${escapeHTML(err.message)}</div>`;
+    }
+  }
+
+  function updateAdminCacheItem(uid, next) {
+    const idx = adminCache.findIndex(u => u.uid === uid);
+    if (idx !== -1) adminCache[idx] = { ...adminCache[idx], ...next };
   }
 
   function escapeHTML(str) {
@@ -1614,6 +2034,9 @@ const UI = (() => {
     renderStyleModal,
     loadLeaderboard,
     renderAccountModal,
+    openAdminModal,
+    renderAdminList,
+    updateAdminCacheItem,
     getActiveStyleTab: () => activeStyleTab,
     getCellCenter,
     showScreen: (id) => {
@@ -1629,7 +2052,7 @@ const UI = (() => {
     },
     updatePing: (ms) => {
       document.getElementById('net-ping').textContent = `${ms} ms`;
-      UI.setNetStatus(ms < 100 ? 'ok' : ms < 250 ? 'warn' : 'err', ms < 100 ? 'P2P 已連線' : ms < 250 ? '延遲略高' : '網路不穩');
+      UI.setNetStatus(ms < 120 ? 'ok' : ms < 280 ? 'warn' : 'err', ms < 120 ? '雲端即時同步' : ms < 280 ? '延遲略高' : '網路不穩');
     },
     showReconnect: (msg) => {
       const el = document.getElementById('reconnect-banner');
@@ -1696,16 +2119,17 @@ function startGame(mode, myRole = 'X', blitz = false, blind = false, gravity = f
   const emoteBar = document.getElementById('emote-bar');
 
   if (mode === 'local') {
-    Game.players.X = { name: p.name, elo: null, skin: p.equippedSkin, fx: p.equippedFx, avatar: p.avatar, frame: p.equippedFrame };
-    Game.players.O = { name: '玩家 O', elo: null, skin: p.equippedSkin, fx: p.equippedFx, avatar: '', frame: 'none' };
+    Game.players.X = { name: p.name, elo: null, skin: p.equippedSkin, fx: p.equippedFx, winFx: p.equippedWinFx, avatar: p.avatar, frame: p.equippedFrame };
+    Game.players.O = { name: '玩家 O', elo: null, skin: p.equippedSkin, fx: p.equippedFx, winFx: p.equippedWinFx, avatar: '', frame: 'none' };
     netBar.classList.remove('visible');
     emoteBar.classList.remove('visible');
   } else if (mode === 'ai') {
     const diffLabel = { easy: 'AI · 簡單', medium: 'AI · 中等', hard: 'AI · 困難' }[Game.aiDiff];
     const aiSkin = Game.aiDiff === 'hard' ? 'celestial' : (Game.aiDiff === 'medium' ? 'cyber' : 'zen');
     const aiFrame = Game.aiDiff === 'hard' ? 'void' : (Game.aiDiff === 'medium' ? 'cyber' : 'none');
-    Game.players.X = { name: p.name, elo: p.elo, skin: p.equippedSkin, fx: p.equippedFx, avatar: p.avatar, frame: p.equippedFrame };
-    Game.players.O = { name: diffLabel, elo: null, skin: aiSkin, fx: 'spark', avatar: '', frame: aiFrame };
+    const aiWinFx = Game.aiDiff === 'hard' ? 'lightning' : (Game.aiDiff === 'medium' ? 'laser' : 'classic');
+    Game.players.X = { name: p.name, elo: p.elo, skin: p.equippedSkin, fx: p.equippedFx, winFx: p.equippedWinFx, avatar: p.avatar, frame: p.equippedFrame };
+    Game.players.O = { name: diffLabel, elo: null, skin: aiSkin, fx: 'vortex', winFx: aiWinFx, avatar: '', frame: aiFrame };
     netBar.classList.remove('visible');
     emoteBar.classList.remove('visible');
   } else if (mode === 'quickbot') {
@@ -1772,6 +2196,7 @@ function resetRound() {
   TurnTimer.start();
 
   if (isBotTurn()) triggerBotAction();
+  else if (Game.mode === 'online') Net.drainPendingActions();
 }
 
 function nextRound() {
@@ -1792,7 +2217,9 @@ function handleCellClick(index) {
     return;
   }
 
-  if (Game.mode === 'online') Net.send({ type: 'MOVE', index, step: Game.step + 1 });
+  if (Game.mode === 'online') {
+    Net.sendAction(Game.step + 1, { type: 'MOVE', index, player: Game.myRole });
+  }
   executeMove(index);
 }
 
@@ -1802,7 +2229,9 @@ function handleRotateClick(dir) {
   if (Game.queues.X.length + Game.queues.O.length < 2) return;
   if (Game.rotCooldown[Game.turn]) return;
 
-  if (Game.mode === 'online') Net.send({ type: 'ROTATE', dir, step: Game.step + 1 });
+  if (Game.mode === 'online') {
+    Net.sendAction(Game.step + 1, { type: 'ROTATE', dir, player: Game.myRole });
+  }
   executeRotate(dir);
 }
 
@@ -1826,7 +2255,6 @@ function executeMove(index) {
 
   q.push(index);
   tsList.push(Date.now());
-  // 正常落子後，解除該玩家的旋轉冷卻
   Game.rotCooldown[player] = false;
   Game.step += 1;
   Game.history.push({ type: 'move', player, index, vanishedIdx });
@@ -1835,7 +2263,7 @@ function executeMove(index) {
   SoundFX.playPlace(player, tense);
 
   const pos = UI.getCellCenter(index);
-  Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), pInfo.fx, 0.72);
+  Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), pInfo.fx, 0.65);
 
   const winLine = getWinningLine(q);
   if (winLine) {
@@ -1848,9 +2276,9 @@ function executeMove(index) {
   TurnTimer.start();
 
   if (isBotTurn()) triggerBotAction();
+  else if (Game.mode === 'online') Net.drainPendingActions();
 }
 
-/** 兩段式物理旋轉＋重力墜落（320ms 棋盤轉 90° -> 250ms 重力落地彈跳） */
 function playRotationAnimation(dir, targetQueues, dropMap, maxDrop, onDone, timerBucket = Game.rotTimers) {
   const stage = document.getElementById('board-stage');
   const board = document.getElementById('board');
@@ -1859,13 +2287,11 @@ function playRotationAnimation(dir, targetQueues, dropMap, maxDrop, onDone, time
   SoundFX.playRotate();
   vibrate(14);
 
-  // 第一段：順滑旋轉 90°
   stage.classList.remove('rot-anim', 'rot-cw', 'rot-ccw');
   void stage.offsetWidth;
   stage.classList.add('rot-anim', dir === 'cw' ? 'rot-cw' : 'rot-ccw');
 
   const t1 = setTimeout(() => {
-    // 第二段：瞬間對齊座標並執行重力滑落
     stage.classList.remove('rot-anim', 'rot-cw', 'rot-ccw');
     board.classList.add('dropping');
     UI.renderBoard(targetQueues, -1, { forceRebuild: true, dropMap });
@@ -1877,7 +2303,6 @@ function playRotationAnimation(dir, targetQueues, dropMap, maxDrop, onDone, time
         wrap.classList.remove('drop-thud');
         void wrap.offsetWidth;
         wrap.classList.add('drop-thud');
-        // 在落地格位釋放微塵粒子
         Object.keys(dropMap).forEach((idxStr) => {
           const idx = Number(idxStr);
           if (dropMap[idx] > 0) {
@@ -1912,9 +2337,7 @@ function executeRotate(dir) {
     `${Game.players[player].name} 發動${dir === 'cw' ? '順時針' : '逆時針'}重力旋轉！`;
 
   const { nextX, nextO, dropMap, maxDrop } = simulateRotation(Game.queues.X, Game.queues.O, dir);
-
   Game.queues = { X: nextX, O: nextO };
-  // 旋轉後進入 1 回合冷卻（下次輪到自己時必須落子）
   Game.rotCooldown[player] = true;
   Game.step += 1;
   Game.history.push({ type: 'rotate', player, dir });
@@ -1926,7 +2349,6 @@ function executeRotate(dir) {
     const myWin = getWinningLine(Game.queues[player]);
     const oppWin = getWinningLine(Game.queues[opp]);
 
-    // 同時連線時，判定發動旋轉的一方獲勝
     if (myWin) {
       finishRound(player, myWin, `重力旋轉翻盤！共 ${Game.step} 手獲勝`);
       return;
@@ -1941,6 +2363,7 @@ function executeRotate(dir) {
     TurnTimer.start();
 
     if (isBotTurn()) triggerBotAction();
+    else if (Game.mode === 'online') Net.drainPendingActions();
   });
 }
 
@@ -2025,7 +2448,7 @@ async function finishRound(winner, winLine, reason) {
 
   setTimeout(() => {
     if (Game.gameOver && !Game.isReplaying) openGameOverModal();
-  }, 680);
+  }, 720);
 }
 
 function openGameOverModal() {
@@ -2066,7 +2489,6 @@ function openGameOverModal() {
   UI.openModal('modal-gameover');
 }
 
-/* 局末極速重播（完整重演落子與重力旋轉） */
 function startReplay() {
   if (!Game.history.length) return;
   stopReplay(false);
@@ -2082,7 +2504,7 @@ function startReplay() {
     if (!Game.isReplaying) return;
     if (idx >= Game.history.length) {
       if (Game.winLine) UI.drawWinLine(Game.winLine, Game.lastWinner);
-      const doneT = setTimeout(() => stopReplay(true), 900);
+      const doneT = setTimeout(() => stopReplay(true), 950);
       Game.replayTimers.push(doneT);
       return;
     }
@@ -2152,7 +2574,7 @@ async function shareResultCard() {
   if (Game.gravity) tags.push('重力旋轉');
   if (Game.blitz) tags.push('6秒快棋');
   if (Game.blind) tags.push('記憶盲棋');
-  const modeStr = tags.length ? tags.join(' · ') : '經典無提示';
+  const modeStr = tags.length ? tags.join(' · ') : '經典對戰';
 
   ctx.fillStyle = dark ? '#94a3b8' : '#64748b';
   ctx.font = '700 24px -apple-system, sans-serif';
@@ -2291,7 +2713,7 @@ document.getElementById('btn-close-rules').addEventListener('click', () => { Sou
 document.getElementById('btn-rotate-ccw').addEventListener('click', () => handleRotateClick('ccw'));
 document.getElementById('btn-rotate-cw').addEventListener('click', () => handleRotateClick('cw'));
 
-// 外觀與頭像框工作室
+// 外觀與特效工作室（5 分頁）
 function openStyleStudio(tab = 'skins') {
   SoundFX.playClick();
   UI.renderStyleModal(tab);
@@ -2310,7 +2732,7 @@ document.getElementById('style-grid').addEventListener('click', async (e) => {
   if (demoBtn) {
     SoundFX.playVanish();
     const rect = demoBtn.getBoundingClientRect();
-    Particles.spawnEffect(rect.left + rect.width / 2, rect.top, '#0066ff', demoBtn.dataset.id, 1.2);
+    Particles.spawnEffect(rect.left + rect.width / 2, rect.top, '#0066ff', demoBtn.dataset.id, 1.25);
     return;
   }
 
@@ -2333,9 +2755,43 @@ document.getElementById('btn-leaderboard').addEventListener('click', () => { Sou
 document.getElementById('lb-load-more').addEventListener('click', () => { SoundFX.playClick(); UI.loadLeaderboard(false); });
 document.getElementById('btn-close-lb').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-leaderboard'); });
 
-// 玩家檔案與照片大頭照上傳
+// 玩家檔案、大頭照、UID 複製與管理員入口
 document.getElementById('profile-bar').addEventListener('click', () => { SoundFX.playClick(); UI.renderAccountModal(); UI.openModal('modal-account'); });
 document.getElementById('btn-close-acc').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-account'); });
+document.getElementById('btn-copy-uid').addEventListener('click', () => {
+  const u = Cloud.getUser();
+  if (u) copyText(u.uid, '已複製你的 UID！');
+});
+document.getElementById('btn-open-admin').addEventListener('click', () => { SoundFX.playClick(); UI.openAdminModal(); });
+
+// 管理員積分後台操作
+document.getElementById('btn-close-admin').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-admin'); });
+document.getElementById('btn-admin-refresh').addEventListener('click', () => { SoundFX.playClick(); UI.openAdminModal(); });
+document.getElementById('admin-search').addEventListener('input', (e) => UI.renderAdminList(e.target.value));
+document.getElementById('admin-list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-admin-save]');
+  if (!btn) return;
+  const uid = btn.dataset.adminSave;
+  const card = btn.closest('.admin-card');
+  const elo = card.querySelector('input[data-field="elo"]').value;
+  const wins = card.querySelector('input[data-field="wins"]').value;
+  const losses = card.querySelector('input[data-field="losses"]').value;
+  const name = card.querySelector('.admin-user-name').textContent;
+
+  btn.disabled = true;
+  btn.textContent = '...';
+  try {
+    const updated = await Cloud.adminUpdateUser(uid, { elo, wins, losses });
+    UI.updateAdminCacheItem(uid, updated);
+    SoundFX.playClick();
+    UI.toast(`已更新「${name}」為 ELO ${updated.elo}`);
+    UI.renderAdminList(document.getElementById('admin-search').value);
+  } catch (err) {
+    UI.toast(`修改失敗：${err.message || '請確認 Firestore 規則已發佈'}`);
+    btn.disabled = false;
+    btn.textContent = '儲存';
+  }
+});
 
 const avatarInput = document.getElementById('acc-avatar-input');
 document.getElementById('btn-upload-avatar').addEventListener('click', () => {
@@ -2446,7 +2902,7 @@ document.getElementById('emote-bar').addEventListener('click', (e) => {
   UI.showEmote(Game.myRole, text);
 
   if (Game.mode === 'online') {
-    Net.send({ type: 'EMOTE', text });
+    Net.sendEmote(text);
   } else if (Game.mode === 'quickbot' && Math.random() < 0.55) {
     const replies = ['漂亮一手', '好險！', '哈哈', '來吧！'];
     const oppRole = Game.myRole === 'X' ? 'O' : 'X';
@@ -2460,10 +2916,7 @@ document.getElementById('emote-bar').addEventListener('click', (e) => {
 document.getElementById('btn-restart').addEventListener('click', () => {
   SoundFX.playClick();
   if (Game.mode === 'online') {
-    Game.roundNum += 1;
-    Net.send({ type: 'RESTART_NOW', roundNum: Game.roundNum });
-    resetRound();
-    UI.toast('已同步重新開局');
+    Net.requestRestart();
   } else {
     resetRound();
   }
@@ -2491,12 +2944,9 @@ document.getElementById('btn-play-again').addEventListener('click', (e) => {
   SoundFX.playClick();
   if (Game.mode === 'online') {
     Game.rematchMe = true;
-    Net.send({ type: 'REMATCH_REQ' });
-    if (Game.rematchPeer) nextRound();
-    else {
-      e.currentTarget.disabled = true;
-      e.currentTarget.textContent = '等待對手確認...';
-    }
+    e.currentTarget.disabled = true;
+    e.currentTarget.textContent = Game.rematchPeer ? '正在開局...' : '等待對手確認...';
+    Net.requestRematch();
   } else if (Game.mode === 'quickbot') {
     e.currentTarget.disabled = true;
     e.currentTarget.textContent = '等待對手確認...';
