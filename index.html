@@ -16,7 +16,7 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body data-theme="midnight">
-  <!-- 全站共用高對比漸層定義（給炫酷棋子與頭像框共用） -->
+  <!-- 全站共用高對比漸層定義 -->
   <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
     <defs>
       <linearGradient id="grad-cyber-x" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -88,10 +88,9 @@
     </header>
 
     <!-- =====================================
-         1. 大廳畫面 (Refined Editorial Lobby)
+         1. 大廳畫面
          ===================================== -->
     <main id="screen-lobby" class="screen active">
-      <!-- 玩家檔案膠囊（含自訂照片＋頭像框） -->
       <button class="profile-pill" id="profile-bar" type="button">
         <div class="profile-left">
           <div class="avatar-frame frame-none" id="hud-avatar-wrap">
@@ -115,7 +114,6 @@
         </div>
       </button>
 
-      <!-- 重塑主視覺區：極簡雜誌感雙語標誌 + 互動棋子預覽 -->
       <section class="hero-stage">
         <button class="hero-preview" id="hero-preview" type="button" title="點擊更換造型與特效" aria-label="更換造型與特效">
           <span class="preview-tile" id="preview-x"></span>
@@ -130,18 +128,17 @@
         <div class="hero-pills">
           <span class="spec-pill"><i class="dot-x"></i>最多三子</span>
           <span class="spec-pill"><i class="dot-o"></i>下四消一</span>
-          <span class="spec-pill"><i class="dot-n"></i>純記憶對決</span>
+          <span class="spec-pill"><i class="dot-n"></i>重力旋轉</span>
         </div>
       </section>
 
-      <!-- 主操作區 -->
       <section class="action-zone">
         <button class="cta-primary" id="btn-quick-match" type="button">
           <div class="cta-main">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             <div>
               <div class="cta-title">快速排位對戰</div>
-              <div class="cta-sub">6 秒快棋 · 即時配對 · 衝擊 ELO 榜單</div>
+              <div class="cta-sub">6 秒快棋 · 優先真人配對 · 衝擊 ELO 榜單</div>
             </div>
           </div>
           <svg class="cta-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -151,18 +148,17 @@
           <button class="cta-card" id="btn-mode-friend" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <div class="cta-card-title">好友連線</div>
-            <div class="cta-card-sub">房號 P2P · 支援盲棋</div>
+            <div class="cta-card-sub">重力旋轉 · 盲棋 P2P</div>
           </button>
 
           <button class="cta-card" id="btn-mode-offline" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 21h8M12 18v3"/></svg>
             <div class="cta-card-title">單機 / AI</div>
-            <div class="cta-card-sub">同機雙人 · 演算法練習</div>
+            <div class="cta-card-sub">同機雙人 · 重力演算法</div>
           </button>
         </div>
       </section>
 
-      <!-- 底部極簡雙鍵列 -->
       <nav class="bottom-dock">
         <button class="dock-btn" id="btn-style" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
@@ -176,7 +172,7 @@
     </main>
 
     <!-- =====================================
-         2. 對戰畫面 (Game Board)
+         2. 對戰畫面
          ===================================== -->
     <main id="screen-game" class="screen">
       <div class="game-top">
@@ -201,7 +197,6 @@
           <button class="replay-stop-btn" id="btn-stop-replay">結束重播</button>
         </div>
 
-        <!-- 雙方計分卡（含頭像照片、頭像框、互動氣泡） -->
         <div class="scoreboard">
           <div class="player-card" id="card-x">
             <div class="emote-bubble" id="emote-x"></div>
@@ -258,9 +253,9 @@
         </div>
       </div>
 
-      <!-- 3x3 棋盤容器（含融合流動極光背景動畫層） -->
+      <!-- 3x3 棋盤容器（支援旋轉＋重力墜落） -->
       <div class="board-wrap" id="board-wrap">
-        <div class="board-stage">
+        <div class="board-stage" id="board-stage">
           <div class="board-ambient" aria-hidden="true">
             <span class="orb orb-1"></span>
             <span class="orb orb-2"></span>
@@ -272,6 +267,19 @@
       </div>
 
       <div class="game-bottom">
+        <!-- 重力旋轉控制列（僅開啟重力旋轉模式時顯示） -->
+        <div class="rotate-bar" id="rotate-bar">
+          <button class="rotate-btn" id="btn-rotate-ccw" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>左轉 90°</span>
+          </button>
+          <div class="rotate-hint" id="rotate-hint">可旋轉</div>
+          <button class="rotate-btn" id="btn-rotate-cw" type="button">
+            <span>右轉 90°</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+        </div>
+
         <div class="emote-bar" id="emote-bar">
           <button class="emote-chip" data-msg="漂亮一手" type="button">漂亮一手</button>
           <button class="emote-chip" data-msg="記錯格了..." type="button">記錯格了...</button>
@@ -293,6 +301,13 @@
     <div class="modal-box">
       <div class="modal-title">單機與 AI 練習</div>
       <div class="stack-8">
+        <label class="switch-row">
+          <div>
+            <div class="switch-title">重力旋轉模式</div>
+            <div class="switch-sub">可改選旋轉棋盤 90° 讓棋子受重力落下（冷卻 1 回合）</div>
+          </div>
+          <input type="checkbox" id="toggle-offline-gravity" class="toggle-input" />
+        </label>
         <label class="switch-row">
           <div>
             <div class="switch-title">6 秒快棋倒數</div>
@@ -327,7 +342,7 @@
     <div class="modal-box text-center">
       <div class="radar-ring"><div class="radar-core"></div></div>
       <div class="modal-title" style="margin-bottom:6px">正在配對對手</div>
-      <div class="muted-center" id="qm-status">掃描公開排位大廳中...</div>
+      <div class="muted-center" id="qm-status">優先搜尋在線真人對手中...</div>
       <button class="btn btn-subtle-danger full mt-16" id="btn-cancel-qm">取消配對</button>
     </div>
   </div>
@@ -340,6 +355,13 @@
       <div class="modal-title">好友連線 1v1</div>
       <div id="online-step-choose">
         <div class="stack-8 mb-12">
+          <label class="switch-row">
+            <div>
+              <div class="switch-title">重力旋轉模式</div>
+              <div class="switch-sub">可選擇左右旋轉 90° 觸發重力墜落</div>
+            </div>
+            <input type="checkbox" id="toggle-online-gravity" class="toggle-input" />
+          </label>
           <label class="switch-row">
             <div>
               <div class="switch-title">6 秒快棋倒數</div>
@@ -408,9 +430,9 @@
       <div class="modal-body">
         <ul>
           <li><strong>最多 3 顆棋子：</strong>雙方在棋盤上最多同時保留 3 顆棋子。</li>
-          <li><strong>下 4 消 1（無提示）：</strong>下第 4 顆時，最早下的第 1 顆會立刻消散，格位恢復空白；場上不會提示哪顆將消失。</li>
-          <li><strong>必分勝負：</strong>現存三顆同色棋子連成一線即獲勝，絕無平手。</li>
-          <li><strong>快棋與盲棋：</strong>開啟「6 秒快棋」超時判負；開啟「記憶盲棋」落子 1.1 秒後即隱形，終局全部現形。</li>
+          <li><strong>下 4 消 1（無提示）：</strong>下第 4 顆時，最早下的第 1 顆會立刻消散，場上不會提示哪顆將消失。</li>
+          <li><strong>重力旋轉模式：</strong>平常落子可自由放置；當場上滿 2 子時，可改選左右旋轉棋盤 90° 並觸發重力下落（不改變棋子原本的消散順序，單人冷卻 1 回合；若雙方同時連線則發動旋轉者獲勝）。</li>
+          <li><strong>快棋與盲棋：</strong>「6 秒快棋」超時判負；「記憶盲棋」落子 1.1 秒後即隱形，終局全部現形。</li>
         </ul>
       </div>
       <button class="btn btn-primary full" id="btn-close-rules">開始遊玩</button>
@@ -418,7 +440,7 @@
   </div>
 
   <!-- =====================================
-       彈窗：外觀造型工作室（4 分頁：棋子/特效/主題/頭像框）
+       彈窗：外觀造型工作室
        ===================================== -->
   <div class="modal-backdrop" id="modal-style">
     <div class="modal-box modal-tall">
@@ -438,7 +460,7 @@
   </div>
 
   <!-- =====================================
-       彈窗：ELO 全球排行榜（突破 20 名，支援百名榜與載入更多）
+       彈窗：ELO 全球排行榜
        ===================================== -->
   <div class="modal-backdrop" id="modal-leaderboard">
     <div class="modal-box modal-tall">
@@ -452,14 +474,13 @@
   </div>
 
   <!-- =====================================
-       彈窗：玩家檔案（支援上傳自訂大頭照）
+       彈窗：玩家檔案
        ===================================== -->
   <div class="modal-backdrop" id="modal-account">
     <div class="modal-box modal-tall">
       <div class="modal-title">玩家檔案</div>
       <div class="acc-status" id="acc-status">本地訪客模式</div>
 
-      <!-- 頭像上傳與預覽區 -->
       <div class="acc-avatar-section">
         <div class="avatar-frame avatar-lg frame-none" id="acc-avatar-wrap">
           <div class="avatar-inner" id="acc-avatar">P</div>
@@ -496,7 +517,7 @@
   </div>
 
   <!-- =====================================
-       彈窗：PWA 加入主畫面教學 (iOS / Android)
+       彈窗：PWA 加入主畫面教學
        ===================================== -->
   <div class="modal-backdrop" id="modal-pwa">
     <div class="modal-box">
