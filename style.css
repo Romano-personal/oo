@@ -1678,3 +1678,8 @@ html[data-mode="dark"] .cell.vanish-warn.warn-o {
 @keyframes previewDraw {
   to { stroke-dashoffset: 0; }
 }
+/* 讓粒子預覽特效顯示在浮窗最上層 */
+#particle-canvas {
+  z-index: 9999 !important;
+  pointer-events: none;
+}
