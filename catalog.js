@@ -1,5 +1,5 @@
 /* =================================================================
-   全免費外觀目錄：10 款炫酷棋子、6 種特效、5 套主題、8 款動態頭像框
+   全免費外觀目錄：10 款棋子、10 種消失特效、6 種連線動畫、5 套主題、8 款頭像框
    ================================================================= */
 
 export const REWARDS = {
@@ -30,7 +30,20 @@ export const EFFECTS = [
   { id: 'shockwave', name: '能量波紋', desc: '水波震盪環與微塵',     price: 0 },
   { id: 'sakura',    name: '落櫻飛舞', desc: '旋轉飄落粉櫻花瓣',     price: 0 },
   { id: 'lightning', name: '脈衝電弧', desc: '高對比鋸齒放電效果',   price: 0 },
-  { id: 'supernova', name: '星芒爆發', desc: '雙層衝擊波與星芒',     price: 0 }
+  { id: 'supernova', name: '星芒爆發', desc: '雙層衝擊波與星芒',     price: 0 },
+  { id: 'shatter',   name: '碎晶崩裂', desc: '冰晶多邊形碎片飛濺',   price: 0 },
+  { id: 'vortex',    name: '黑洞漩渦', desc: '引力渦流粒子向心坍縮', price: 0 },
+  { id: 'ember',     name: '熾焰餘燼', desc: '炙熱火星升騰飄散',     price: 0 },
+  { id: 'pixel',     name: '像素解體', desc: '復古方塊粒子數位分解', price: 0 }
+];
+
+export const WIN_FX = [
+  { id: 'classic',   name: '極簡光束', desc: '俐落單色貫穿三子連線', price: 0 },
+  { id: 'laser',     name: '雙重雷射', desc: '高能外暈搭配白熱核心', price: 0 },
+  { id: 'lightning', name: '雷電貫穿', desc: '高壓鋸齒電弧閃爍擊穿', price: 0 },
+  { id: 'prism',     name: '極光虹橋', desc: '多色流彩漸層搭配星塵', price: 0 },
+  { id: 'flame',     name: '烈焰斬擊', desc: '熾熱金紅光刃伴隨火星', price: 0 },
+  { id: 'pulse',     name: '雙向脈衝', desc: '流光波紋與三點震盪環', price: 0 }
 ];
 
 export const THEMES = [
@@ -69,10 +82,11 @@ export const FRAMES = [
 
 export const getSkin   = (id) => SKINS.find(s => s.id === id)   || SKINS[0];
 export const getEffect = (id) => EFFECTS.find(e => e.id === id) || EFFECTS[0];
+export const getWinFx  = (id) => WIN_FX.find(w => w.id === id)  || WIN_FX[0];
 export const getTheme  = (id) => THEMES.find(t => t.id === id)  || THEMES[0];
 export const getFrame  = (id) => FRAMES.find(f => f.id === id)  || FRAMES[0];
 
-/** 修復版：迷你 3x3 棋盤向量圖示（清楚呈現主題底色、流動光暈與格位） */
+/** 迷你 3x3 棋盤主題預覽圖示 */
 export function renderThemePreview(themeId) {
   const t = getTheme(themeId);
   const { bg, cell, orbA, orbB } = t.preview;
@@ -95,7 +109,7 @@ export function renderThemePreview(themeId) {
   </svg>`;
 }
 
-/** 外觀視窗特效向量圖示 */
+/** 10 種消失特效向量圖示 */
 export function renderEffectIcon(fxId) {
   if (fxId === 'confetti') {
     return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="4.2" height="4.2" transform="rotate(20 6 7)" fill="#0066ff"/><circle cx="17" cy="7" r="2.3" fill="#ff2e55"/><polygon points="12,11 15.5,18 8.5,18" fill="#f59e0b"/><rect x="16" y="15" width="3.8" height="3.8" transform="rotate(-18 17 17)" fill="#10b981"/></svg>`;
@@ -112,10 +126,63 @@ export function renderEffectIcon(fxId) {
   if (fxId === 'supernova') {
     return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/><circle cx="12" cy="12" r="3"/></svg>`;
   }
+  if (fxId === 'shatter') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><polygon points="12,3 17,9 11,11" fill="#38bdf8"/><polygon points="5,10 10,12 7,19" fill="#0284c7"/><polygon points="14,12 20,14 15,21" fill="#6366f1"/></svg>`;
+  }
+  if (fxId === 'vortex') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="1.9" stroke-linecap="round"><path d="M12 12a2 2 0 1 0 2-2 4.5 4.5 0 1 0-4.5 4.5A7.5 7.5 0 1 0 19.5 12"/><circle cx="12" cy="12" r="1.5" fill="#7c3aed"/></svg>`;
+  }
+  if (fxId === 'ember') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><path d="M12 3c2.8 4 5 6.4 5 10a5 5 0 1 1-10 0c0-2.5 1.3-4.6 3-6.5.2 2 1.2 3 2 3.2-.5-2.2-.3-4.5 0-6.7z" fill="#f97316"/><circle cx="18" cy="6" r="1.6" fill="#facc15"/><circle cx="6" cy="8" r="1.3" fill="#ef4444"/></svg>`;
+  }
+  if (fxId === 'pixel') {
+    return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="5" height="5" fill="#06b6d4"/><rect x="11" y="6" width="4" height="4" fill="#0066ff"/><rect x="16" y="12" width="4" height="4" fill="#8b5cf6"/><rect x="7" y="13" width="5" height="5" fill="#ff2e55"/><rect x="14" y="18" width="3" height="3" fill="#10b981"/></svg>`;
+  }
   return `<svg class="fx-icon-svg" viewBox="0 0 24 24" fill="none" stroke="var(--color-x)" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>`;
 }
 
-/** 10 款精緻炫酷棋子 SVG（全數支援淺深色高對比） */
+/** 6 種勝利連線動畫預覽圖示 */
+export function renderWinFxPreview(winFxId) {
+  if (winFxId === 'laser') {
+    return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
+      <line x1="12" y1="18" x2="108" y2="18" stroke="#0066ff" stroke-width="12" stroke-linecap="round" opacity="0.3"/>
+      <line x1="12" y1="18" x2="108" y2="18" stroke="#0066ff" stroke-width="6" stroke-linecap="round"/>
+      <line x1="14" y1="18" x2="106" y2="18" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (winFxId === 'lightning') {
+    return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
+      <polyline points="10,20 28,10 44,24 62,11 78,24 96,12 110,18" stroke="#f59e0b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.32"/>
+      <polyline points="10,20 28,10 44,24 62,11 78,24 96,12 110,18" stroke="#d97706" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+  }
+  if (winFxId === 'prism') {
+    return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
+      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#grad-win-prism)" stroke-width="12" stroke-linecap="round" opacity="0.32"/>
+      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#grad-win-prism)" stroke-width="6" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (winFxId === 'flame') {
+    return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
+      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#grad-win-flame)" stroke-width="11" stroke-linecap="round" opacity="0.35"/>
+      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#grad-win-flame)" stroke-width="5.5" stroke-linecap="round"/>
+      <circle cx="36" cy="9" r="2.2" fill="#f97316"/><circle cx="72" cy="8" r="2.5" fill="#facc15"/><circle cx="94" cy="27" r="2" fill="#ef4444"/>
+    </svg>`;
+  }
+  if (winFxId === 'pulse') {
+    return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
+      <line x1="14" y1="18" x2="106" y2="18" stroke="#0066ff" stroke-width="5" stroke-dasharray="12 8" stroke-linecap="round"/>
+      <circle cx="20" cy="18" r="8" stroke="#0066ff" stroke-width="2" opacity="0.5"/>
+      <circle cx="60" cy="18" r="8" stroke="#0066ff" stroke-width="2" opacity="0.5"/>
+      <circle cx="100" cy="18" r="8" stroke="#0066ff" stroke-width="2" opacity="0.5"/>
+    </svg>`;
+  }
+  return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
+    <line x1="14" y1="18" x2="106" y2="18" stroke="var(--color-x)" stroke-width="6.5" stroke-linecap="round"/>
+  </svg>`;
+}
+
+/** 10 款精緻炫酷棋子 SVG */
 export function renderPieceSVG(player, skinId = 'classic') {
   const skin = getSkin(skinId);
   const adaptiveInk = 'var(--text-main)';
@@ -265,7 +332,6 @@ export function renderPieceSVG(player, skinId = 'classic') {
     </svg>`;
   }
 
-  // classic
   if (player === 'X') {
     return `<svg class="piece-svg" viewBox="0 0 100 100">
       <line x1="20" y1="20" x2="80" y2="80" stroke="${skin.xColor}" stroke-width="13" stroke-linecap="round"/>
