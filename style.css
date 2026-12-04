@@ -1270,3 +1270,94 @@ html, body {
   white-space: nowrap;
 }
 #toast.show { transform: translateX(-50%) translateY(0); }
+/* =================================================================
+   重力旋轉模式：兩段式物理旋轉、跨格重力墜落與控制列
+   ================================================================= */
+.mode-tag.gravity {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0284c7;
+}
+
+/* 開啟重力旋轉時微縮棋盤上限，確保小螢幕手機不擠壓底部按鈕 */
+#screen-game.gravity-active .board-wrap {
+  max-width: min(79vw, 340px);
+}
+#screen-game.gravity-active .game-bottom {
+  gap: 7px;
+  margin-top: 8px;
+}
+
+/* 旋轉動畫層 */
+.board-stage {
+  will-change: transform;
+}
+.board-stage.rot-anim {
+  transition: transform 0.32s cubic-bezier(0.32, 1.08, 0.56, 1);
+}
+.board-stage.rot-cw  { transform: rotate(90deg) scale(0.95); }
+.board-stage.rot-ccw { transform: rotate(-90deg) scale(0.95); }
+
+/* 墜落瞬間允許棋子平滑滑過上層格位，不被單格裁切 */
+.board.dropping .cell {
+  overflow: visible;
+}
+
+.piece-svg.gravity-drop {
+  position: relative;
+  z-index: 6;
+  animation: gravityFall 0.25s cubic-bezier(0.45, 0.05, 0.85, 0.55) forwards !important;
+}
+
+@keyframes gravityFall {
+  0%   { transform: translateY(var(--drop-from, -100%)); opacity: 1; }
+  74%  { transform: translateY(4px) scaleY(0.94) scaleX(1.04); opacity: 1; }
+  88%  { transform: translateY(-5px) scaleY(1.02) scaleX(0.99); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.board-wrap.drop-thud {
+  animation: dropThud 0.18s ease-out;
+}
+@keyframes dropThud {
+  0%, 100% { transform: translateY(0); }
+  45%      { transform: translateY(4px); }
+}
+
+/* 棋盤下方左右旋轉控制列 */
+.rotate-bar {
+  display: none;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.rotate-bar.visible { display: grid; }
+
+.rotate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s, border-color 0.2s, opacity 0.2s;
+}
+.rotate-btn svg { width: 16px; height: 16px; color: var(--color-x); flex-shrink: 0; }
+.rotate-btn:active:not(:disabled) { transform: scale(0.95); border-color: var(--color-x); }
+.rotate-btn:disabled { opacity: 0.42; cursor: not-allowed; box-shadow: none; }
+
+.rotate-hint {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-align: center;
+  min-width: 58px;
+  white-space: nowrap;
+}
+.rotate-hint.cd { color: var(--color-warn); }
