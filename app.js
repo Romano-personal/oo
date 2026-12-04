@@ -1,11 +1,11 @@
 /* =================================================================
-   主程式 v6：RTDB 極速穩連與秒配、單方回合消失提示、10種消失特效、6種連線動畫、管理員後台
+   主程式 v7：破除快取、獨立棋子消失形變特效、6種連線動畫預覽、RTDB秒配、管理員後台
    ================================================================= */
 import {
   SKINS, EFFECTS, WIN_FX, THEMES, FRAMES,
   getSkin, renderPieceSVG, renderEffectIcon, renderWinFxPreview, renderThemePreview, getRankInfo
-} from './catalog.js';
-import { Cloud } from './cloud.js';
+} from './catalog.js?v=7';
+import { Cloud } from './cloud.js?v=7';
 
 const MODE_STORAGE_KEY = 'inf_ttt_color_mode_v4';
 const STREAK_KEY = 'inf_ttt_streak_v4';
@@ -28,7 +28,7 @@ function getClientId() {
 }
 
 /* =================================================================
-   1. PWA 註冊與安裝（維持使用你的 icon.png）
+   1. PWA 註冊與自動更新（直接使用你的 icon.png）
    ================================================================= */
 const PWA = (() => {
   let deferredPrompt = null;
@@ -43,7 +43,9 @@ const PWA = (() => {
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .then((reg) => { try { reg.update(); } catch (_) {} })
+          .catch(() => {});
       });
     }
 
@@ -387,7 +389,7 @@ const Particles = (() => {
 
   function wake() { if (!rafId) rafId = requestAnimationFrame(loop); }
 
-  function spawnEffect(x, y, color, fxId = 'confetti', intensity = 1) {
+  function spawnEffect(x, y, color, fxId = 'vortex', intensity = 1) {
     const count = Math.round(16 * intensity);
     const secondary = ThemeMode.isDark() ? '#f8fafc' : '#0f172a';
 
@@ -399,7 +401,7 @@ const Particles = (() => {
     }
 
     if (fxId === 'vortex') {
-      rings.push({ x, y, r: 52 * intensity, maxR: 4, color: '#7c3aed', alpha: 0.88, lw: 3.2, implode: true });
+      rings.push({ x, y, r: 54 * intensity, maxR: 4, color: '#7c3aed', alpha: 0.9, lw: 3.4, implode: true });
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
         const radius = (28 + Math.random() * 26) * intensity;
@@ -409,10 +411,10 @@ const Particles = (() => {
           angle,
           radius,
           vr: 1.55 + Math.random() * 1.1,
-          va: 0.16 + Math.random() * 0.08,
+          va: 0.17 + Math.random() * 0.08,
           x: x + Math.cos(angle) * radius,
           y: y + Math.sin(angle) * radius,
-          size: 2.6 + Math.random() * 2.5,
+          size: 2.8 + Math.random() * 2.5,
           color: i % 2 ? '#8b5cf6' : color,
           alpha: 1,
           decay: 0.024
@@ -462,20 +464,20 @@ const Particles = (() => {
       } else if (fxId === 'shatter') {
         shape = 'shard';
         pColor = i % 3 === 0 ? color : SHATTER_COLORS[i % SHATTER_COLORS.length];
-        size = 5 + Math.random() * 4; gravity = 0.14; decay = 0.02;
+        size = 5.2 + Math.random() * 4; gravity = 0.14; decay = 0.02;
       } else if (fxId === 'ember') {
         shape = 'ember';
         pColor = EMBER_COLORS[i % EMBER_COLORS.length];
         vx = (Math.random() - 0.5) * 2.6 * intensity;
-        vy = -(1.4 + Math.random() * 3.4) * intensity;
-        gravity = -0.05; size = 2.5 + Math.random() * 3; decay = 0.019;
+        vy = -(1.5 + Math.random() * 3.4) * intensity;
+        gravity = -0.05; size = 2.6 + Math.random() * 3; decay = 0.019;
       } else if (fxId === 'pixel') {
         shape = 'pixel';
         pColor = i % 3 === 0 ? secondary : color;
         const snapAng = Math.floor(Math.random() * 8) * (Math.PI / 4);
         vx = Math.cos(snapAng) * speed * 0.95;
         vy = Math.sin(snapAng) * speed * 0.95;
-        gravity = 0.02; size = 4 + Math.floor(Math.random() * 3.5); decay = 0.022;
+        gravity = 0.02; size = 4.2 + Math.floor(Math.random() * 3.5); decay = 0.022;
       }
 
       particles.push({
@@ -653,8 +655,8 @@ const Game = {
   lastWinReason: '',
   lastEloDelta: 0,
   players: {
-    X: { name: '玩家 X', elo: 1000, skin: 'classic', fx: 'confetti', winFx: 'laser', avatar: '', frame: 'none' },
-    O: { name: '玩家 O', elo: 1000, skin: 'classic', fx: 'confetti', winFx: 'laser', avatar: '', frame: 'none' }
+    X: { name: '玩家 X', elo: 1000, skin: 'classic', fx: 'vortex', winFx: 'laser', avatar: '', frame: 'none' },
+    O: { name: '玩家 O', elo: 1000, skin: 'classic', fx: 'vortex', winFx: 'laser', avatar: '', frame: 'none' }
   }
 };
 
@@ -1050,7 +1052,6 @@ const Net = (() => {
     const onlineField = asHost ? 'hostOnline' : 'guestOnline';
     const onlineRef = dbMod.ref(rtdb, `rooms/${code}/${onlineField}`);
 
-    // 監聽與 Firebase 雲端的即時連線狀態（切出去回訊息回來會自動恢復）
     const infoConnRef = dbMod.ref(rtdb, '.info/connected');
     connUnsub = dbMod.onValue(infoConnRef, (snap) => {
       const connected = snap.val() === true;
@@ -1083,7 +1084,6 @@ const Net = (() => {
   function syncRoomState(room, rtdb, dbMod) {
     if (!room) return;
 
-    // 1. 對手剛加入 -> 開局
     if (!started && room.status === 'playing' && room.players?.X && room.players?.O) {
       started = true;
       qmMatched = true;
@@ -1091,7 +1091,6 @@ const Net = (() => {
       clearTimeout(qmFallbackTimer);
       clearQueueIfMine();
 
-      // 開局後取消整房自動刪除，改為離線狀態標記（方便雙方切畫面重連）
       const rRef = dbMod.ref(rtdb, `rooms/${roomCode}`);
       const onlineField = isHost ? 'hostOnline' : 'guestOnline';
       dbMod.onDisconnect(rRef).cancel().catch(() => {});
@@ -1109,7 +1108,6 @@ const Net = (() => {
 
     if (!started || Game.mode !== 'online') return;
 
-    // 2. 檢查對手在線狀態
     const peerOnline = isHost ? room.guestOnline !== false : room.hostOnline !== false;
     if (!peerOnline) {
       UI.setNetStatus('warn', '對手暫時離線');
@@ -1119,7 +1117,6 @@ const Net = (() => {
       UI.setNetStatus('ok', '雲端即時同步');
     }
 
-    // 3. 檢查表情氣泡
     if (room.emote && room.emote.ts > lastEmoteTs) {
       lastEmoteTs = room.emote.ts;
       if (room.emote.role !== Game.myRole && typeof room.emote.text === 'string') {
@@ -1127,7 +1124,6 @@ const Net = (() => {
       }
     }
 
-    // 4. 檢查是否進入新一局（重新開始或雙方同意再來一局）
     const remoteRound = Number(room.roundNum || 1);
     if (remoteRound > Game.roundNum) {
       Game.roundNum = remoteRound;
@@ -1137,7 +1133,6 @@ const Net = (() => {
       return;
     }
 
-    // 5. 檢查雙方「再來一局」準備狀態
     const peerRole = Game.myRole === 'X' ? 'O' : 'X';
     const rem = room.rematch || {};
     if (rem[peerRole] && !Game.rematchPeer) {
@@ -1157,7 +1152,6 @@ const Net = (() => {
       return;
     }
 
-    // 6. 同步本局最新落子 / 旋轉 / 超時事件
     drainPendingActions();
   }
 
@@ -1231,7 +1225,6 @@ const Net = (() => {
     UI.toast('已同步重新開局');
   }
 
-  /** 建立好友 4 碼房間 */
   async function createRoom() {
     const ctx = await Cloud.ensureRTDB();
     if (!ctx) { UI.toast('請先於 cloud.js 填入 Firebase 金鑰'); return; }
@@ -1251,7 +1244,7 @@ const Net = (() => {
       const rRef = dbMod.ref(rtdb, `rooms/${code}`);
       const txRes = await dbMod.runTransaction(rRef, (cur) => {
         if (cur && cur.status === 'playing' && (Date.now() - (cur.createdAt || 0) < 3600000)) {
-          return; // 撞號重抽
+          return;
         }
         return {
           hostId: clientId,
@@ -1273,12 +1266,11 @@ const Net = (() => {
 
       UI.setWaitStatus('房間已就緒（4G/5G 皆可秒連），等待朋友加入...');
       subscribeRoom(code, true, rtdb, dbMod);
-    } catch (err) {
+    } catch (_) {
       UI.setWaitStatus('建立失敗，請確認已發佈 Realtime Database 規則');
     }
   }
 
-  /** 加入好友 4 碼房間（Transaction 防止第 3 人擠入） */
   async function joinRoom(rawCode) {
     const clean = rawCode.trim().toUpperCase();
     if (clean.length !== 4) { UI.setJoinStatus('請輸入 4 碼房號'); return; }
@@ -1316,7 +1308,6 @@ const Net = (() => {
     }
   }
 
-  /** 0.3 秒原子搶單公開快速排位（8 秒內優先配對真人，無縫擬真補位） */
   async function startQuickMatch() {
     await cleanup();
     UI.openModal('modal-quickmatch');
@@ -1330,20 +1321,17 @@ const Net = (() => {
     }, QUICK_MATCH_WAIT_MS);
 
     const ctx = await Cloud.ensureRTDB();
-    if (!ctx) return; // 未設定 Firebase 時仍會於 8 秒後補位擬真對手
+    if (!ctx) return;
     const { rtdb, dbMod } = ctx;
 
     try {
       await attemptAtomicMatch(rtdb, dbMod, 0);
-    } catch (_) {
-      // 保留 fallback 計時器正常接手
-    }
+    } catch (_) {}
   }
 
   async function attemptAtomicMatch(rtdb, dbMod, attempt) {
     if (!qmActive || qmMatched || attempt > 2) return;
 
-    // 預先準備一間備用房號，萬一排隊池空著可直接掛上去
     const myCode = genCode();
     const myRoomRef = dbMod.ref(rtdb, `rooms/${myCode}`);
     await dbMod.set(myRoomRef, {
@@ -1369,7 +1357,7 @@ const Net = (() => {
       const fresh = cur && cur.roomCode && cur.hostId !== clientId && (Date.now() - (cur.ts || 0) < 20000);
       if (fresh) {
         claimedCode = cur.roomCode;
-        return null; // 搶下對手並清空佇列
+        return null;
       }
       claimedCode = null;
       return { hostId: clientId, roomCode: myCode, ts: Date.now() };
@@ -1382,7 +1370,6 @@ const Net = (() => {
     }
 
     if (txRes.committed && claimedCode) {
-      // 成功搶到真人！刪掉自己多餘的備用房，立刻連進對手房間
       dbMod.remove(myRoomRef).catch(() => {});
       const targetRef = dbMod.ref(rtdb, `rooms/${claimedCode}`);
       const joinTx = await dbMod.runTransaction(targetRef, (cur) => {
@@ -1399,13 +1386,11 @@ const Net = (() => {
       if (joinTx.committed) {
         subscribeRoom(claimedCode, false, rtdb, dbMod);
       } else {
-        // 對手剛好在毫秒前離線，自動重試一次
         await attemptAtomicMatch(rtdb, dbMod, attempt + 1);
       }
       return;
     }
 
-    // 目前排隊池沒人 -> 我已掛上佇列，監聽自己的房間等下一位真人秒連
     subscribeRoom(myCode, true, rtdb, dbMod);
   }
 
@@ -1464,7 +1449,7 @@ const Net = (() => {
 })();
 
 /* =================================================================
-   8. UI 渲染、單方消失提示、6 種連線動畫、5 分頁外觀、管理員後台
+   8. UI 渲染、獨立棋子消散動畫、6 種連線動畫預覽、管理員後台
    ================================================================= */
 const UI = (() => {
   const boardEl = document.getElementById('board');
@@ -1475,6 +1460,16 @@ const UI = (() => {
   let toastTimer = null;
   let activeStyleTab = 'skins';
   const emoteTimers = { X: null, O: null };
+
+  const VANISH_ANIM_MAP = {
+    vortex: 'v-vortex',
+    shatter: 'v-shatter',
+    ember: 'v-ember',
+    pixel: 'v-pixel',
+    lightning: 'v-lightning',
+    supernova: 'v-supernova',
+    sakura: 'v-sakura'
+  };
 
   function initBoardDOM() {
     boardEl.innerHTML = '';
@@ -1500,17 +1495,23 @@ const UI = (() => {
     return first ? (first.getBoundingClientRect().height + 10) : 112;
   }
 
+  /** 獨立棋子消失演出：本體形變消散（黑洞吸入/碎晶/焚毀/像素解體等）+ 全量粒子爆發 */
   function playVanishEffect(index, player) {
     const cell = boardEl.children[index];
     const pInfo = Game.players[player];
+    const fxId = pInfo.fx || 'vortex';
+
     const ghost = document.createElement('div');
-    ghost.className = 'vanish-ghost';
+    ghost.className = `vanish-ghost ${VANISH_ANIM_MAP[fxId] || ''}`.trim();
     ghost.innerHTML = renderPieceSVG(player, pInfo.skin);
+    // 關掉內部 piece-svg 的 popIn 進場動畫，讓外層形變消散乾淨演出
+    const innerSvg = ghost.querySelector('.piece-svg');
+    if (innerSvg) innerSvg.style.animation = 'none';
     cell.appendChild(ghost);
-    setTimeout(() => ghost.remove(), 310);
+    setTimeout(() => ghost.remove(), 400);
 
     const pos = getCellCenter(index);
-    Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), pInfo.fx, 1.08);
+    Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), fxId, 1.28);
   }
 
   function flashBlockedCell(index) {
@@ -1568,10 +1569,7 @@ const UI = (() => {
     boardWrap.classList.remove('drop-thud');
   }
 
-  /**
-   * 渲染棋盤 + 單方回合制「即將消失棋子」提示特效
-   * 僅在「輪到你的回合」且「你場上已有 3 顆棋子」時顯現，絕不與敵方提示重疊
-   */
+  /** 渲染棋盤 + 單方回合制「即將消失棋子」提示特效（絕不與敵方同時顯示） */
   function renderBoard(queues = Game.queues, newlyPlacedIndex = -1, opts = {}) {
     const cells = boardEl.children;
     const { forceRebuild = false, dropMap = null } = opts;
@@ -1802,7 +1800,7 @@ const UI = (() => {
 
     const map = {
       skins:   { list: SKINS,   eqKey: 'equippedSkin',  def: 'classic' },
-      effects: { list: EFFECTS, eqKey: 'equippedFx',    def: 'confetti' },
+      effects: { list: EFFECTS, eqKey: 'equippedFx',    def: 'vortex' },
       winfx:   { list: WIN_FX,  eqKey: 'equippedWinFx', def: 'laser' },
       themes:  { list: THEMES,  eqKey: 'equippedTheme', def: 'midnight' },
       frames:  { list: FRAMES,  eqKey: 'equippedFrame', def: 'none' }
@@ -1822,8 +1820,8 @@ const UI = (() => {
         ? `<button class="btn btn-sm" disabled>使用中</button>`
         : `<button class="btn btn-primary btn-sm" data-act="select" data-id="${item.id}">套用</button>`;
 
-      const demoBtn = tab === 'effects'
-        ? `<button class="btn btn-sm" data-act="demo" data-id="${item.id}">預覽</button>`
+      const demoBtn = (tab === 'effects' || tab === 'winfx')
+        ? `<button class="btn btn-sm" data-act="demo" data-tab="${tab}" data-id="${item.id}">預覽</button>`
         : '';
 
       return `<div class="style-item ${equipped ? 'equipped' : ''}" data-card-id="${item.id}">
@@ -2262,8 +2260,9 @@ function executeMove(index) {
   const tense = Game.queues.X.length === 3 && Game.queues.O.length === 3;
   SoundFX.playPlace(player, tense);
 
+  // 正常落子僅給極簡微星塵手感，把大特效完整留給「棋子消失」
   const pos = UI.getCellCenter(index);
-  Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), pInfo.fx, 0.65);
+  Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), 'spark', 0.36);
 
   const winLine = getWinningLine(q);
   if (winLine) {
@@ -2713,7 +2712,7 @@ document.getElementById('btn-close-rules').addEventListener('click', () => { Sou
 document.getElementById('btn-rotate-ccw').addEventListener('click', () => handleRotateClick('ccw'));
 document.getElementById('btn-rotate-cw').addEventListener('click', () => handleRotateClick('cw'));
 
-// 外觀與特效工作室（5 分頁）
+// 外觀與特效工作室（5 分頁＋消失/連線即時預覽）
 function openStyleStudio(tab = 'skins') {
   SoundFX.playClick();
   UI.renderStyleModal(tab);
@@ -2730,9 +2729,35 @@ document.querySelectorAll('.style-tab').forEach(tab => {
 document.getElementById('style-grid').addEventListener('click', async (e) => {
   const demoBtn = e.target.closest('button[data-act="demo"]');
   if (demoBtn) {
-    SoundFX.playVanish();
-    const rect = demoBtn.getBoundingClientRect();
-    Particles.spawnEffect(rect.left + rect.width / 2, rect.top, '#0066ff', demoBtn.dataset.id, 1.25);
+    const card = demoBtn.closest('.style-item');
+    const previewBox = card ? card.querySelector('.style-preview') : demoBtn;
+    const rect = previewBox.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+
+    if (demoBtn.dataset.tab === 'winfx') {
+      const winFxId = demoBtn.dataset.id;
+      const svg = previewBox.querySelector('.winfx-svg');
+      if (svg) {
+        svg.classList.remove('playing');
+        void svg.offsetWidth;
+        svg.classList.add('playing');
+      }
+      SoundFX.playWin();
+      const fxMap = {
+        laser: ['spark', '#0066ff'],
+        lightning: ['lightning', '#f59e0b'],
+        prism: ['confetti', '#8b5cf6'],
+        flame: ['ember', '#f97316'],
+        pulse: ['shockwave', '#0066ff'],
+        classic: ['spark', '#0066ff']
+      };
+      const [pFx, pCol] = fxMap[winFxId] || ['spark', '#0066ff'];
+      Particles.spawnEffect(cx, cy, pCol, pFx, 0.95);
+    } else {
+      SoundFX.playVanish();
+      Particles.spawnEffect(cx, cy, '#0066ff', demoBtn.dataset.id, 1.3);
+    }
     return;
   }
 
