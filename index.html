@@ -13,10 +13,9 @@
   <link rel="apple-touch-icon" id="apple-touch-icon-link" href="./icon.png" />
   <title>消失圈圈叉叉 | Infinite Tic-Tac-Toe</title>
   <link rel="stylesheet" href="./style.css" />
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body data-theme="midnight">
-  <!-- 全站共用高對比漸層定義 -->
+  <!-- 全站共用高對比漸層定義（棋子、頭像框與連線動畫共用） -->
   <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
     <defs>
       <linearGradient id="grad-cyber-x" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -54,6 +53,17 @@
       </linearGradient>
       <linearGradient id="grad-celestial-o" x1="0%" y1="0%" x2="100%" y2="100%">
         <stop offset="0%" stop-color="#f43f5e" /><stop offset="100%" stop-color="#8b5cf6" />
+      </linearGradient>
+      <linearGradient id="grad-win-prism" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#38bdf8" />
+        <stop offset="33%" stop-color="#8b5cf6" />
+        <stop offset="66%" stop-color="#ec4899" />
+        <stop offset="100%" stop-color="#f59e0b" />
+      </linearGradient>
+      <linearGradient id="grad-win-flame" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#fef08a" />
+        <stop offset="45%" stop-color="#f97316" />
+        <stop offset="100%" stop-color="#dc2626" />
       </linearGradient>
     </defs>
   </svg>
@@ -115,7 +125,7 @@
       </button>
 
       <section class="hero-stage">
-        <button class="hero-preview" id="hero-preview" type="button" title="點擊更換造型與特效" aria-label="更換造型與特效">
+        <button class="hero-preview" id="hero-preview" type="button" title="點擊更換外觀與特效" aria-label="更換外觀與特效">
           <span class="preview-tile" id="preview-x"></span>
           <span class="preview-tile" id="preview-o"></span>
         </button>
@@ -138,7 +148,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             <div>
               <div class="cta-title">快速排位對戰</div>
-              <div class="cta-sub">6 秒快棋 · 優先真人配對 · 衝擊 ELO 榜單</div>
+              <div class="cta-sub">6 秒快棋 · 雲端極速秒配 · 衝擊 ELO 榜單</div>
             </div>
           </div>
           <svg class="cta-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -148,7 +158,7 @@
           <button class="cta-card" id="btn-mode-friend" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <div class="cta-card-title">好友連線</div>
-            <div class="cta-card-sub">重力旋轉 · 盲棋 P2P</div>
+            <div class="cta-card-sub">4G/5G 穩連 · 重力盲棋</div>
           </button>
 
           <button class="cta-card" id="btn-mode-offline" type="button">
@@ -162,7 +172,7 @@
       <nav class="bottom-dock">
         <button class="dock-btn" id="btn-style" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-          <span>外觀與頭像框</span>
+          <span>外觀與特效</span>
         </button>
         <button class="dock-btn" id="btn-leaderboard" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4a2 2 0 0 1-2-2V5h4M18 9h2a2 2 0 0 0 2-2V5h-4M6 5h12v5a6 6 0 0 1-12 0V5zM12 16v4M8 20h8"/></svg>
@@ -179,7 +189,7 @@
         <div class="net-bar" id="net-bar">
           <div class="net-status">
             <span class="status-dot" id="net-dot"></span>
-            <span id="net-status-text">P2P 已連線</span>
+            <span id="net-status-text">即時連線中</span>
           </div>
           <div class="net-right">
             <span id="net-ping">-- ms</span>
@@ -188,8 +198,8 @@
         </div>
 
         <div class="reconnect-banner" id="reconnect-banner">
-          <span>連線中斷，請檢查網路</span>
-          <button class="reconnect-btn" id="btn-reconnect">重連</button>
+          <span>對手暫時離線，等待恢復連線...</span>
+          <button class="reconnect-btn" id="btn-reconnect">重新同步</button>
         </div>
 
         <div class="replay-banner" id="replay-banner">
@@ -253,7 +263,6 @@
         </div>
       </div>
 
-      <!-- 3x3 棋盤容器（支援旋轉＋重力墜落） -->
       <div class="board-wrap" id="board-wrap">
         <div class="board-stage" id="board-stage">
           <div class="board-ambient" aria-hidden="true">
@@ -267,7 +276,6 @@
       </div>
 
       <div class="game-bottom">
-        <!-- 重力旋轉控制列（僅開啟重力旋轉模式時顯示） -->
         <div class="rotate-bar" id="rotate-bar">
           <button class="rotate-btn" id="btn-rotate-ccw" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -348,7 +356,7 @@
   </div>
 
   <!-- =====================================
-       彈窗：好友連線 (P2P)
+       彈窗：好友連線 (RTDB)
        ===================================== -->
   <div class="modal-backdrop" id="modal-online">
     <div class="modal-box">
@@ -392,7 +400,7 @@
           <button class="btn" id="btn-copy-code">複製房號</button>
           <button class="btn btn-primary" id="btn-copy-link">複製邀請連結</button>
         </div>
-        <div class="status-hint" id="online-wait-status">正在建立 P2P 通道...</div>
+        <div class="status-hint" id="online-wait-status">正在建立雲端房間...</div>
       </div>
 
       <button class="btn btn-subtle-danger full mt-12" id="btn-close-online">取消</button>
@@ -430,9 +438,9 @@
       <div class="modal-body">
         <ul>
           <li><strong>最多 3 顆棋子：</strong>雙方在棋盤上最多同時保留 3 顆棋子。</li>
-          <li><strong>下 4 消 1（無提示）：</strong>下第 4 顆時，最早下的第 1 顆會立刻消散，場上不會提示哪顆將消失。</li>
-          <li><strong>重力旋轉模式：</strong>平常落子可自由放置；當場上滿 2 子時，可改選左右旋轉棋盤 90° 並觸發重力下落（不改變棋子原本的消散順序，單人冷卻 1 回合；若雙方同時連線則發動旋轉者獲勝）。</li>
-          <li><strong>快棋與盲棋：</strong>「6 秒快棋」超時判負；「記憶盲棋」落子 1.1 秒後即隱形，終局全部現形。</li>
+          <li><strong>下 4 消 1（單方回合提示）：</strong>輪到你且場上已有 3 子時，你最早下的第 1 顆會閃爍消散提示；下第 4 顆後該棋立刻消失。</li>
+          <li><strong>重力旋轉模式：</strong>場上滿 2 子時可改選左右旋轉 90° 觸發重力下落（保留消散順序、冷卻 1 回合；若同時連線則旋轉者勝）。</li>
+          <li><strong>快棋與盲棋：</strong>「6 秒快棋」超時判負；「記憶盲棋」落子 1.1 秒後隱形且不顯示消散提示，終局全盤現形。</li>
         </ul>
       </div>
       <button class="btn btn-primary full" id="btn-close-rules">開始遊玩</button>
@@ -440,17 +448,18 @@
   </div>
 
   <!-- =====================================
-       彈窗：外觀造型工作室
+       彈窗：外觀造型工作室（5 分頁：棋子/消失/連線/主題/頭像框）
        ===================================== -->
   <div class="modal-backdrop" id="modal-style">
     <div class="modal-box modal-tall">
       <div class="modal-header-row">
-        <div class="modal-title" style="margin:0">外觀造型</div>
+        <div class="modal-title" style="margin:0">外觀與特效</div>
         <span class="free-pill">全款式自由切換</span>
       </div>
-      <div class="style-tabs">
+      <div class="style-tabs style-tabs-5">
         <button class="style-tab active" data-tab="skins">棋子</button>
-        <button class="style-tab" data-tab="effects">特效</button>
+        <button class="style-tab" data-tab="effects">消失</button>
+        <button class="style-tab" data-tab="winfx">連線</button>
         <button class="style-tab" data-tab="themes">主題</button>
         <button class="style-tab" data-tab="frames">頭像框</button>
       </div>
@@ -474,7 +483,7 @@
   </div>
 
   <!-- =====================================
-       彈窗：玩家檔案
+       彈窗：玩家檔案（僅管理員可見後台入口）
        ===================================== -->
   <div class="modal-backdrop" id="modal-account">
     <div class="modal-box modal-tall">
@@ -499,6 +508,17 @@
         <button class="btn btn-primary" id="btn-save-name">儲存</button>
       </div>
 
+      <!-- 登入後顯示個人 UID（方便管理員首次複製設定），一般人只看到自己的 ID -->
+      <div class="uid-row" id="acc-uid-row" style="display:none;">
+        <span id="acc-uid-text">UID: --</span>
+        <button class="uid-copy-btn" id="btn-copy-uid" type="button">複製 UID</button>
+      </div>
+
+      <!-- 專屬管理員後台入口（非管理員 UID 永遠隱藏） -->
+      <button class="btn btn-admin full mt-8" id="btn-open-admin" type="button" style="display:none;">
+        進入管理員積分後台
+      </button>
+
       <div id="acc-auth-section">
         <div class="divider">雲端帳號同步</div>
         <button class="btn btn-primary full mb-8" id="btn-google-login">使用 Google 帳號登入</button>
@@ -513,6 +533,24 @@
       <button class="btn btn-subtle-danger full mt-12" id="btn-logout" style="display:none;">登出雲端帳號</button>
       <div class="muted-center mt-8" id="acc-cloud-tip"></div>
       <button class="btn full mt-12" id="btn-close-acc">關閉</button>
+    </div>
+  </div>
+
+  <!-- =====================================
+       彈窗：專屬管理員後台（搜尋玩家並直接修改 ELO / 勝敗場）
+       ===================================== -->
+  <div class="modal-backdrop" id="modal-admin">
+    <div class="modal-box modal-tall">
+      <div class="modal-header-row">
+        <div class="modal-title" style="margin:0">管理員積分後台</div>
+        <span class="admin-pill" id="admin-count">0 位玩家</span>
+      </div>
+      <div class="field-row mb-10">
+        <input type="text" id="admin-search" class="text-input" placeholder="搜尋玩家暱稱或 UID..." />
+        <button class="btn btn-sm" id="btn-admin-refresh" type="button">重整</button>
+      </div>
+      <div class="admin-list" id="admin-list"></div>
+      <button class="btn full mt-12" id="btn-close-admin">關閉後台</button>
     </div>
   </div>
 
