@@ -155,14 +155,29 @@ export function renderWinFxPreview(winFxId) {
   }
   if (winFxId === 'prism') {
     return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
-      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#grad-win-prism)" stroke-width="12" stroke-linecap="round" opacity="0.32"/>
-      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#grad-win-prism)" stroke-width="6" stroke-linecap="round"/>
+      <defs>
+        <linearGradient id="prev-win-prism" gradientUnits="userSpaceOnUse" x1="12" y1="18" x2="108" y2="18">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="33%" stop-color="#8b5cf6" />
+          <stop offset="66%" stop-color="#ec4899" />
+          <stop offset="100%" stop-color="#f59e0b" />
+        </linearGradient>
+      </defs>
+      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#prev-win-prism)" stroke-width="12" stroke-linecap="round" opacity="0.32"/>
+      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#prev-win-prism)" stroke-width="6" stroke-linecap="round"/>
     </svg>`;
   }
   if (winFxId === 'flame') {
     return `<svg class="winfx-svg" viewBox="0 0 120 36" fill="none">
-      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#grad-win-flame)" stroke-width="11" stroke-linecap="round" opacity="0.35"/>
-      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#grad-win-flame)" stroke-width="5.5" stroke-linecap="round"/>
+      <defs>
+        <linearGradient id="prev-win-flame" gradientUnits="userSpaceOnUse" x1="12" y1="18" x2="108" y2="18">
+          <stop offset="0%" stop-color="#fef08a" />
+          <stop offset="45%" stop-color="#f97316" />
+          <stop offset="100%" stop-color="#dc2626" />
+        </linearGradient>
+      </defs>
+      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#prev-win-flame)" stroke-width="11" stroke-linecap="round" opacity="0.35"/>
+      <line x1="12" y1="18" x2="108" y2="18" stroke="url(#prev-win-flame)" stroke-width="5.5" stroke-linecap="round"/>
       <circle cx="36" cy="9" r="2.2" fill="#f97316"/><circle cx="72" cy="8" r="2.5" fill="#facc15"/><circle cx="94" cy="27" r="2" fill="#ef4444"/>
     </svg>`;
   }
