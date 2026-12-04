@@ -1683,3 +1683,74 @@ html[data-mode="dark"] .cell.vanish-warn.warn-o {
   z-index: 9999 !important;
   pointer-events: none;
 }
+/* =================================================================
+   新玩家歡迎登入推薦視窗 + 管理員即時流量監控面板
+   ================================================================= */
+.welcome-perks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 13px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.welcome-perks div::before {
+  content: "✓ ";
+  color: var(--color-x);
+  font-weight: 900;
+}
+
+.admin-traffic {
+  margin: 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.traffic-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.traffic-box {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 4px;
+  text-align: center;
+}
+.traffic-val {
+  font-size: 1rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+.traffic-val.live { color: #10b981; }
+.traffic-lbl {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.traffic-days {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.traffic-day-chip {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.traffic-day-chip strong { color: var(--text-main); }
