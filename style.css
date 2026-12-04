@@ -1602,3 +1602,79 @@ html[data-mode="dark"] .cell.vanish-warn.warn-o {
   outline: none;
 }
 .admin-input:focus { border-color: #7c3aed; }
+/* =================================================================
+   專屬棋子消散形變動畫 + 連線動畫即時預覽
+   ================================================================= */
+.vanish-ghost.v-vortex {
+  animation: vanishVortex 0.36s cubic-bezier(0.55, 0.05, 0.68, 0.53) forwards;
+}
+@keyframes vanishVortex {
+  0%   { opacity: 0.95; transform: scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: scale(0.05) rotate(260deg); }
+}
+
+.vanish-ghost.v-shatter {
+  animation: vanishShatter 0.32s ease-out forwards;
+}
+@keyframes vanishShatter {
+  0%   { opacity: 0.95; transform: scale(1); filter: brightness(1.3); }
+  35%  { opacity: 0.9;  transform: scale(1.18) skewX(8deg); }
+  100% { opacity: 0;    transform: scale(1.38) skewX(-12deg); filter: blur(3px); }
+}
+
+.vanish-ghost.v-ember {
+  animation: vanishEmber 0.36s ease-in forwards;
+}
+@keyframes vanishEmber {
+  0%   { opacity: 0.95; transform: translateY(0) scale(1); filter: saturate(1.8); }
+  100% { opacity: 0;    transform: translateY(-28px) scale(0.55); filter: blur(2px) brightness(1.5); }
+}
+
+.vanish-ghost.v-pixel {
+  animation: vanishPixel 0.34s steps(5, end) forwards;
+}
+@keyframes vanishPixel {
+  0%   { opacity: 1;    transform: translate(0, 0) scale(1); }
+  25%  { opacity: 0.85; transform: translate(-5px, 3px) scale(0.95); }
+  50%  { opacity: 0.65; transform: translate(6px, -4px) scale(0.82); }
+  75%  { opacity: 0.35; transform: translate(-4px, -2px) scale(0.6); }
+  100% { opacity: 0;    transform: translate(0, 0) scale(0.25); }
+}
+
+.vanish-ghost.v-lightning {
+  animation: vanishBolt 0.28s linear forwards;
+}
+@keyframes vanishBolt {
+  0%   { opacity: 1;   transform: scale(1.08); filter: brightness(2.2); }
+  30%  { opacity: 0.2; transform: scale(0.92); }
+  60%  { opacity: 0.9; transform: scale(1.14); filter: brightness(2.5); }
+  100% { opacity: 0;   transform: scale(0.2); }
+}
+
+.vanish-ghost.v-supernova {
+  animation: vanishNova 0.34s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
+}
+@keyframes vanishNova {
+  0%   { opacity: 0.95; transform: scale(1); }
+  45%  { opacity: 1;    transform: scale(1.26); filter: brightness(1.8); }
+  100% { opacity: 0;    transform: scale(0.08); }
+}
+
+.vanish-ghost.v-sakura {
+  animation: vanishSakura 0.38s ease-out forwards;
+}
+@keyframes vanishSakura {
+  0%   { opacity: 0.9; transform: translate(0, 0) rotate(0deg) scale(1); }
+  100% { opacity: 0;   transform: translate(18px, 16px) rotate(42deg) scale(0.5); }
+}
+
+/* 連線動畫預覽播放效果 */
+.winfx-svg.playing line,
+.winfx-svg.playing polyline {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: previewDraw 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes previewDraw {
+  to { stroke-dashoffset: 0; }
+}
