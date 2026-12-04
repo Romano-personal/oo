@@ -545,6 +545,7 @@
         <div class="modal-title" style="margin:0">管理員積分後台</div>
         <span class="admin-pill" id="admin-count">0 位玩家</span>
       </div>
+      <div class="admin-traffic" id="admin-traffic"></div>
       <div class="field-row mb-10">
         <input type="text" id="admin-search" class="text-input" placeholder="搜尋玩家暱稱或 UID..." />
         <button class="btn btn-sm" id="btn-admin-refresh" type="button">重整</button>
@@ -569,7 +570,25 @@
       <button class="btn btn-primary full" id="btn-close-pwa">知道了</button>
     </div>
   </div>
-
+<!-- =====================================
+       彈窗：新玩家首次登入推薦（可選訪客）
+       ===================================== -->
+  <div class="modal-backdrop" id="modal-welcome">
+    <div class="modal-box text-center">
+      <div class="go-badge">WELCOME</div>
+      <div class="modal-title" style="margin-bottom:6px">歡迎來到消失圈圈叉叉</div>
+      <div class="muted-center mb-12">登入 Google 帳號即可享有完整體驗：</div>
+      <div class="welcome-perks">
+        <div>跨裝置同步 ELO 段位與全球排名</div>
+        <div>保存自訂大頭照、頭像框與所有特效</div>
+        <div>好友連線與排位即時顯示你的個人檔案</div>
+      </div>
+      <div class="stack-8 mt-14">
+        <button class="btn btn-primary full" id="btn-welcome-google" type="button">使用 Google 帳號登入</button>
+        <button class="btn full" id="btn-welcome-guest" type="button">先以訪客身分遊玩</button>
+      </div>
+    </div>
+  </div>
   <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>
