@@ -1,5 +1,5 @@
 /* =================================================================
-   主程式 v7：破除快取、獨立棋子消失形變特效、6種連線動畫預覽、RTDB秒配、管理員後台
+   主程式 v8：RTDB極速連線、重力旋轉、10種消失特效、6種連線動畫、新玩家推薦登入、即時流量監控
    ================================================================= */
 import {
   SKINS, EFFECTS, WIN_FX, THEMES, FRAMES,
@@ -10,6 +10,7 @@ import { Cloud } from './cloud.js?v=7';
 const MODE_STORAGE_KEY = 'inf_ttt_color_mode_v4';
 const STREAK_KEY = 'inf_ttt_streak_v4';
 const CLIENT_ID_KEY = 'inf_ttt_client_id_v6';
+const WELCOME_KEY = 'inf_ttt_welcomed_v1';
 const BLITZ_MS = 6000;
 const BLIND_DELAY_MS = 1100;
 const QUICK_MATCH_WAIT_MS = 8000;
@@ -28,7 +29,7 @@ function getClientId() {
 }
 
 /* =================================================================
-   1. PWA 註冊與自動更新（直接使用你的 icon.png）
+   1. PWA 註冊與自動更新（維持使用你的 icon.png）
    ================================================================= */
 const PWA = (() => {
   let deferredPrompt = null;
@@ -1449,7 +1450,7 @@ const Net = (() => {
 })();
 
 /* =================================================================
-   8. UI 渲染、獨立棋子消散動畫、6 種連線動畫預覽、管理員後台
+   8. UI 渲染、獨立棋子消散動畫、6 種連線動畫、管理員後台與即時流量看板
    ================================================================= */
 const UI = (() => {
   const boardEl = document.getElementById('board');
@@ -1495,7 +1496,6 @@ const UI = (() => {
     return first ? (first.getBoundingClientRect().height + 10) : 112;
   }
 
-  /** 獨立棋子消失演出：本體形變消散（黑洞吸入/碎晶/焚毀/像素解體等）+ 全量粒子爆發 */
   function playVanishEffect(index, player) {
     const cell = boardEl.children[index];
     const pInfo = Game.players[player];
@@ -1504,7 +1504,6 @@ const UI = (() => {
     const ghost = document.createElement('div');
     ghost.className = `vanish-ghost ${VANISH_ANIM_MAP[fxId] || ''}`.trim();
     ghost.innerHTML = renderPieceSVG(player, pInfo.skin);
-    // 關掉內部 piece-svg 的 popIn 進場動畫，讓外層形變消散乾淨演出
     const innerSvg = ghost.querySelector('.piece-svg');
     if (innerSvg) innerSvg.style.animation = 'none';
     cell.appendChild(ghost);
@@ -1569,7 +1568,6 @@ const UI = (() => {
     boardWrap.classList.remove('drop-thud');
   }
 
-  /** 渲染棋盤 + 單方回合制「即將消失棋子」提示特效（絕不與敵方同時顯示） */
   function renderBoard(queues = Game.queues, newlyPlacedIndex = -1, opts = {}) {
     const cells = boardEl.children;
     const { forceRebuild = false, dropMap = null } = opts;
@@ -1665,7 +1663,7 @@ const UI = (() => {
     for (let i = 0; i < 3; i++) bars[i].classList.toggle(cls, i < count);
   }
 
-  /** 6 種勝利連線動畫 */
+  /** 6 種勝利連線動畫（已修正水平／垂直漸層渲染） */
   function drawWinLine(line, winner) {
     if (!line) return;
     const wrapRect = boardWrap.getBoundingClientRect();
@@ -1948,8 +1946,29 @@ const UI = (() => {
       : '尚未填入 Firebase 金鑰（於 cloud.js 設定即可開啟雲端）';
   }
 
-  /* 管理員積分後台 */
+  /* 管理員積分後台 + 即時流量監控 */
   let adminCache = [];
+  let adminTrafficUnsub = null;
+  let adminOpen = false;
+
+  function renderAdminTraffic(t) {
+    const el = document.getElementById('admin-traffic');
+    if (!el) return;
+    const daysHtml = t.recent.length
+      ? `<div class="traffic-days">${t.recent.map(d =>
+          `<span class="traffic-day-chip">${escapeHTML(d.date.slice(5))} <strong>${d.visits}</strong>次 / ${d.uv}人</span>`
+        ).join('')}</div>`
+      : '';
+    el.innerHTML = `
+      <div class="traffic-grid">
+        <div class="traffic-box"><div class="traffic-val live">${t.online}</div><div class="traffic-lbl">即時在線</div></div>
+        <div class="traffic-box"><div class="traffic-val">${t.todayVisits}</div><div class="traffic-lbl">今日人次</div></div>
+        <div class="traffic-box"><div class="traffic-val">${t.todayUv}</div><div class="traffic-lbl">今日訪客</div></div>
+        <div class="traffic-box"><div class="traffic-val">${t.totalVisits}</div><div class="traffic-lbl">累積人次</div></div>
+      </div>
+      ${daysHtml}
+    `;
+  }
 
   function renderAdminList(keyword = '') {
     const listEl = document.getElementById('admin-list');
@@ -1998,16 +2017,32 @@ const UI = (() => {
 
   async function openAdminModal() {
     if (!Cloud.isAdmin()) { toast('沒有管理員權限'); return; }
+    adminOpen = true;
     closeModal('modal-account');
     openModal('modal-admin');
     document.getElementById('admin-search').value = '';
     document.getElementById('admin-list').innerHTML = '<div class="muted-center">讀取玩家資料中...</div>';
+    const trafficEl = document.getElementById('admin-traffic');
+    if (trafficEl) trafficEl.innerHTML = '<div class="muted-center">讀取即時流量中...</div>';
+
+    if (adminTrafficUnsub) { try { adminTrafficUnsub(); } catch (_) {} adminTrafficUnsub = null; }
+    Cloud.adminSubscribeTraffic(renderAdminTraffic).then(unsub => {
+      if (!adminOpen) { try { unsub(); } catch (_) {} }
+      else adminTrafficUnsub = unsub;
+    });
+
     try {
       adminCache = await Cloud.adminFetchUsers();
       renderAdminList('');
     } catch (err) {
       document.getElementById('admin-list').innerHTML = `<div class="muted-center">讀取失敗：${escapeHTML(err.message)}</div>`;
     }
+  }
+
+  function closeAdminModal() {
+    adminOpen = false;
+    if (adminTrafficUnsub) { try { adminTrafficUnsub(); } catch (_) {} adminTrafficUnsub = null; }
+    closeModal('modal-admin');
   }
 
   function updateAdminCacheItem(uid, next) {
@@ -2026,8 +2061,14 @@ const UI = (() => {
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
   }
 
-  function openModal(id) { document.getElementById(id).classList.add('open'); }
-  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('open');
+  }
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('open');
+  }
 
   return {
     initBoardDOM,
@@ -2048,6 +2089,7 @@ const UI = (() => {
     loadLeaderboard,
     renderAccountModal,
     openAdminModal,
+    closeAdminModal,
     renderAdminList,
     updateAdminCacheItem,
     getActiveStyleTab: () => activeStyleTab,
@@ -2275,7 +2317,6 @@ function executeMove(index) {
   const tense = Game.queues.X.length === 3 && Game.queues.O.length === 3;
   SoundFX.playPlace(player, tense);
 
-  // 正常落子僅給極簡微星塵手感，把大特效完整留給「棋子消失」
   const pos = UI.getCellCenter(index);
   Particles.spawnEffect(pos.x, pos.y, resolvePieceColor(player, pInfo.skin), 'spark', 0.36);
 
@@ -2709,12 +2750,44 @@ function fallbackCopy(text, msg) {
 }
 
 /* =================================================================
-   10. 事件綁定與啟動
+   10. 事件綁定、新玩家推薦登入視窗與流量追蹤啟動
    ================================================================= */
+let welcomeChecked = false;
+
+function maybeShowWelcome(user, authReady) {
+  if (welcomeChecked || !authReady) return;
+  welcomeChecked = true;
+  if (user || !Cloud.isCloudReady()) return;
+  if (localStorage.getItem(WELCOME_KEY)) return;
+  if (new URLSearchParams(location.search).get('room')) return;
+  UI.openModal('modal-welcome');
+}
+
 PWA.init();
 UI.initBoardDOM();
-Cloud.subscribe((p, u) => UI.renderProfileHUD(p, u));
+Cloud.subscribe((p, u, ready) => {
+  UI.renderProfileHUD(p, u);
+  maybeShowWelcome(u, ready);
+});
 Cloud.init();
+Cloud.trackVisit();
+
+document.getElementById('btn-welcome-google')?.addEventListener('click', async () => {
+  SoundFX.playClick();
+  try {
+    await Cloud.loginGoogle();
+    try { localStorage.setItem(WELCOME_KEY, '1'); } catch (_) {}
+    UI.closeModal('modal-welcome');
+    UI.toast('Google 登入成功！');
+  } catch (e) {
+    UI.toast(`登入失敗：${e.code || e.message}`);
+  }
+});
+document.getElementById('btn-welcome-guest')?.addEventListener('click', () => {
+  SoundFX.playClick();
+  try { localStorage.setItem(WELCOME_KEY, '1'); } catch (_) {}
+  UI.closeModal('modal-welcome');
+});
 
 document.getElementById('btn-install-pwa').addEventListener('click', () => { SoundFX.playClick(); PWA.triggerInstall(); });
 document.getElementById('btn-close-pwa').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-pwa'); });
@@ -2804,8 +2877,8 @@ document.getElementById('btn-copy-uid').addEventListener('click', () => {
 });
 document.getElementById('btn-open-admin').addEventListener('click', () => { SoundFX.playClick(); UI.openAdminModal(); });
 
-// 管理員積分後台操作
-document.getElementById('btn-close-admin').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-admin'); });
+// 管理員積分後台與即時流量操作
+document.getElementById('btn-close-admin').addEventListener('click', () => { SoundFX.playClick(); UI.closeAdminModal(); });
 document.getElementById('btn-admin-refresh').addEventListener('click', () => { SoundFX.playClick(); UI.openAdminModal(); });
 document.getElementById('admin-search').addEventListener('input', (e) => UI.renderAdminList(e.target.value));
 document.getElementById('admin-list').addEventListener('click', async (e) => {
