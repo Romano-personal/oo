@@ -1,5 +1,5 @@
 /* =================================================================
-   雲端核心：Auth、Firestore 戰績/排行、Realtime Database 秒配連線、管理員後台 API
+   雲端核心 v8：Auth、Firestore 戰績/排行、RTDB 秒配、即時流量監控、管理員後台 API
    ================================================================= */
 import { SKINS, EFFECTS, WIN_FX, THEMES, FRAMES, calcEloDelta } from './catalog.js?v=7';
 // ⚠️ 1. 請貼回你原本 cloud.js 的 6 行金鑰（databaseURL 已為你填好）
@@ -16,6 +16,7 @@ appId: "1:1028717778465:web:4bad736c24ff107f17b560",
 // ⚠️ 2. 請貼上你的 Firebase User UID（與 Firestore Rules 相同，只用來顯示你的專屬後台入口）
 const ADMIN_UID = "dViyLHviT8UDLsnJjuVt5U55MNk2";
 
+
 const LOCAL_KEY = 'inf_ttt_profile_v4';
 const LB_PAGE_SIZE = 30;
 
@@ -31,7 +32,7 @@ function createDefaultProfile(name = '', avatar = '') {
     ownedFx: ['spark'],
     ownedThemes: ['midnight'],
     equippedSkin: 'classic',
-    equippedFx: 'confetti',
+    equippedFx: 'vortex',
     equippedWinFx: 'laser',
     equippedTheme: 'midnight',
     equippedFrame: 'none',
@@ -53,11 +54,19 @@ function saveLocalProfile(p) {
   try { localStorage.setItem(LOCAL_KEY, JSON.stringify(p)); } catch (_) {}
 }
 
+function localTodayKey() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 export const Cloud = (() => {
   const hasConfig = Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
   let fb = null;
   let initPromise = null;
   let user = null;
+  let authReady = false;
   let profile = loadLocalProfile();
   let lbLastDoc = null;
   let lbLoadedCount = 0;
@@ -65,19 +74,20 @@ export const Cloud = (() => {
 
   function notify() {
     listeners.forEach(fn => {
-      try { fn(profile, user); } catch (_) {}
+      try { fn(profile, user, authReady); } catch (_) {}
     });
   }
 
   function subscribe(fn) {
     listeners.add(fn);
-    fn(profile, user);
+    fn(profile, user, authReady);
   }
 
   function init() {
     if (initPromise) return initPromise;
     initPromise = (async () => {
       if (!hasConfig) {
+        authReady = true;
         notify();
         return;
       }
@@ -101,11 +111,13 @@ export const Cloud = (() => {
             await syncOrCreateCloudProfile(u);
           } else {
             profile = loadLocalProfile();
+            authReady = true;
             notify();
           }
         });
       } catch (err) {
         console.warn('Firebase 載入失敗，自動切換本地模式:', err);
+        authReady = true;
         notify();
       }
     })();
@@ -119,20 +131,25 @@ export const Cloud = (() => {
   }
 
   async function syncOrCreateCloudProfile(u) {
-    const { doc, getDoc, setDoc } = fb.fsMod;
-    const ref = doc(fb.db, 'users', u.uid);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      profile = { ...createDefaultProfile(), ...snap.data() };
-    } else {
-      const baseName = (u.displayName || u.email?.split('@')[0] || '新玩家').slice(0, 12);
-      const fresh = {
-        ...createDefaultProfile(baseName, u.photoURL || ''),
-        lastEarnAt: null
-      };
-      await setDoc(ref, fresh);
-      profile = fresh;
+    try {
+      const { doc, getDoc, setDoc } = fb.fsMod;
+      const ref = doc(fb.db, 'users', u.uid);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        profile = { ...createDefaultProfile(), ...snap.data() };
+      } else {
+        const baseName = (u.displayName || u.email?.split('@')[0] || '新玩家').slice(0, 12);
+        const fresh = {
+          ...createDefaultProfile(baseName, u.photoURL || ''),
+          lastEarnAt: null
+        };
+        await setDoc(ref, fresh);
+        profile = fresh;
+      }
+    } catch (err) {
+      console.warn('同步雲端玩家檔案失敗:', err);
     }
+    authReady = true;
     notify();
   }
 
@@ -348,7 +365,7 @@ export const Cloud = (() => {
     });
   }
 
-  /** 管理員專屬：直接修改指定玩家的 ELO 與勝敗場（後端 Firestore Rules 雙重把關） */
+  /** 管理員專屬：直接修改指定玩家的 ELO 與勝敗場 */
   async function adminUpdateUser(targetUid, { elo, wins, losses }) {
     if (!isAdmin() || !fb) throw new Error('沒有管理員權限');
     const cleanElo = Math.max(0, Math.min(9999, Math.round(Number(elo))));
@@ -372,6 +389,81 @@ export const Cloud = (() => {
     return { elo: cleanElo, wins: cleanWins, losses: cleanLosses };
   }
 
+  /** 記錄網站即時在線人數、造訪人次與每日/累積不重複訪客 (UV) */
+  async function trackVisit() {
+    const ctx = await ensureRTDB();
+    if (!ctx) return;
+    const { rtdb, dbMod } = ctx;
+
+    try {
+      let cid = sessionStorage.getItem('inf_ttt_client_id_v6');
+      if (!cid) {
+        cid = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        sessionStorage.setItem('inf_ttt_client_id_v6', cid);
+      }
+      const pRef = dbMod.ref(rtdb, `analytics/presence/${cid}`);
+      dbMod.onValue(dbMod.ref(rtdb, '.info/connected'), (snap) => {
+        if (snap.val() === true) {
+          dbMod.onDisconnect(pRef).remove().catch(() => {});
+          dbMod.set(pRef, true).catch(() => {});
+        }
+      });
+    } catch (_) {}
+
+    try {
+      const today = localTodayKey();
+      const updates = {};
+      if (!sessionStorage.getItem('inf_ttt_visit_counted')) {
+        sessionStorage.setItem('inf_ttt_visit_counted', '1');
+        updates['totalVisits'] = dbMod.increment(1);
+        updates[`daily/${today}/visits`] = dbMod.increment(1);
+      }
+      if (localStorage.getItem('inf_ttt_last_uv_date') !== today) {
+        localStorage.setItem('inf_ttt_last_uv_date', today);
+        updates[`daily/${today}/uv`] = dbMod.increment(1);
+      }
+      if (!localStorage.getItem('inf_ttt_total_uv_counted')) {
+        localStorage.setItem('inf_ttt_total_uv_counted', '1');
+        updates['totalUniques'] = dbMod.increment(1);
+      }
+      if (Object.keys(updates).length) {
+        await dbMod.update(dbMod.ref(rtdb, 'analytics'), updates);
+      }
+    } catch (_) {}
+  }
+
+  /** 管理員專屬：即時訂閱網站流量與在線人數 */
+  async function adminSubscribeTraffic(cb) {
+    if (!isAdmin()) return () => {};
+    const ctx = await ensureRTDB();
+    if (!ctx) return () => {};
+    const { rtdb, dbMod } = ctx;
+    const aRef = dbMod.ref(rtdb, 'analytics');
+    return dbMod.onValue(aRef, (snap) => {
+      const val = snap.val() || {};
+      const online = val.presence ? Object.keys(val.presence).length : 0;
+      const today = localTodayKey();
+      const daily = val.daily || {};
+      const todayStat = daily[today] || {};
+      const recent = Object.keys(daily)
+        .sort((a, b) => b.localeCompare(a))
+        .slice(0, 7)
+        .map(date => ({
+          date,
+          visits: daily[date]?.visits || 0,
+          uv: daily[date]?.uv || 0
+        }));
+      cb({
+        online,
+        todayVisits: todayStat.visits || 0,
+        todayUv: todayStat.uv || 0,
+        totalVisits: val.totalVisits || 0,
+        totalUniques: val.totalUniques || 0,
+        recent
+      });
+    }, () => {});
+  }
+
   return {
     init,
     ensureRTDB,
@@ -391,6 +483,8 @@ export const Cloud = (() => {
     recordMatch,
     fetchLeaderboard,
     adminFetchUsers,
-    adminUpdateUser
+    adminUpdateUser,
+    trackVisit,
+    adminSubscribeTraffic
   };
 })();
