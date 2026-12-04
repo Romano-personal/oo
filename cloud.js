@@ -10,7 +10,6 @@ projectId: "ooxx-6110a",
 storageBucket: "ooxx-6110a.firebasestorage.app",
 messagingSenderId: "1028717778465",
 appId: "1:1028717778465:web:4bad736c24ff107f17b560",
-measurementId: "G-SEPEFPFR4D"
   databaseURL: "https://ooxx-6110a-default-rtdb.asia-southeast1.firebasedatabase.app"
 };
 
