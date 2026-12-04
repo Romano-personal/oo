@@ -1,11 +1,11 @@
-const CACHE_NAME = 'inf-ttt-pwa-v5';
+const CACHE_NAME = 'inf-ttt-pwa-v7';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './catalog.js',
-  './cloud.js',
-  './app.js',
+  './style.css?v=7',
+  './catalog.js?v=7',
+  './cloud.js?v=7',
+  './app.js?v=7',
   './manifest.json',
   './icon.png'
 ];
@@ -24,7 +24,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// 網路優先 + 離線回退快取（確保你更新 GitHub 後玩家重開即可看到新版）
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -32,7 +31,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.status === 200) {
           const clone = res.clone();
