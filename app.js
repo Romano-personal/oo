@@ -1,5 +1,5 @@
 /* =================================================================
-   主程式 v4：PWA 安裝、自訂大頭照與頭像框、10款炫酷棋子、融合極光棋盤、百名排行
+   主程式 v5：重力旋轉模式（方案A＋冷卻1回合）+ PWA + 頭像框 + 8秒優先真人排位
    ================================================================= */
 import {
   SKINS, EFFECTS, THEMES, FRAMES,
@@ -11,9 +11,10 @@ const MODE_STORAGE_KEY = 'inf_ttt_color_mode_v4';
 const STREAK_KEY = 'inf_ttt_streak_v4';
 const BLITZ_MS = 6000;
 const BLIND_DELAY_MS = 1100;
+const QUICK_MATCH_WAIT_MS = 8000;
 
 /* =================================================================
-   1. PWA 註冊、Android 一鍵安裝與 iPhone 高解析圖示動態生成
+   1. PWA 註冊與安裝（直接使用你的 icon.png，不覆蓋圖示）
    ================================================================= */
 const PWA = (() => {
   let deferredPrompt = null;
@@ -23,54 +24,7 @@ const PWA = (() => {
     return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
   }
 
-  // 為 iPhone「加入主畫面」動態生成 180x180 PNG 圖示（iOS Safari 不吃 SVG apple-touch-icon）
-  function generateAppleTouchIcon() {
-    try {
-      const c = document.createElement('canvas');
-      c.width = 180;
-      c.height = 180;
-      const ctx = c.getContext('2d');
-
-      const bg = ctx.createLinearGradient(0, 0, 180, 180);
-      bg.addColorStop(0, '#0f172a');
-      bg.addColorStop(1, '#1e293b');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 180, 180);
-
-      // X
-      const gx = ctx.createLinearGradient(38, 38, 84, 84);
-      gx.addColorStop(0, '#38bdf8');
-      gx.addColorStop(1, '#2563eb');
-      ctx.strokeStyle = gx;
-      ctx.lineWidth = 13;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(42, 42); ctx.lineTo(82, 82);
-      ctx.moveTo(82, 42); ctx.lineTo(42, 82);
-      ctx.stroke();
-
-      // O
-      const go = ctx.createLinearGradient(92, 92, 142, 142);
-      go.addColorStop(0, '#fb7185');
-      go.addColorStop(1, '#e11d48');
-      ctx.strokeStyle = go;
-      ctx.lineWidth = 13;
-      ctx.beginPath();
-      ctx.arc(118, 118, 23, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // 點綴光點
-      ctx.fillStyle = 'rgba(255,255,255,0.26)';
-      ctx.beginPath(); ctx.arc(118, 62, 5.5, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(62, 118, 5.5, 0, Math.PI * 2); ctx.fill();
-
-      const link = document.getElementById('apple-touch-icon-link');
-      if (link) link.href = c.toDataURL('image/png');
-    } catch (_) {}
-  }
-
   function init() {
-    //generateAppleTouchIcon();
     if (isStandalone() && installBtn) installBtn.style.display = 'none';
 
     if ('serviceWorker' in navigator) {
@@ -167,7 +121,6 @@ function applyAvatarDOM(wrapEl, innerEl, { avatar, frame, name }, sizeClass = ''
   }
 }
 
-/** 將使用者上傳的照片自動裁切置中壓縮成 128x128 JPEG（約 5~10KB） */
 function compressAvatarFile(file) {
   return new Promise((resolve, reject) => {
     if (!file || !file.type.startsWith('image/')) {
@@ -206,7 +159,7 @@ function resolvePieceColor(player, skinId) {
 }
 
 /* =================================================================
-   3. 清脆 Web Audio 合成音效引擎
+   3. 清脆 Web Audio 合成音效引擎（新增旋轉與落地碰撞音效）
    ================================================================= */
 const SoundFX = (() => {
   const onSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/></svg>`;
@@ -268,6 +221,49 @@ const SoundFX = (() => {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.22);
+  }
+
+  function playRotate() {
+    if (!enabled) return;
+    init();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(240, now);
+    filter.frequency.exponentialRampToValueAtTime(760, now + 0.16);
+    filter.frequency.exponentialRampToValueAtTime(260, now + 0.3);
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(270, now + 0.28);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.31);
+  }
+
+  function playThud() {
+    if (!enabled) return;
+    init();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(185, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.12);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.15);
   }
 
   function playBlocked() {
@@ -348,7 +344,7 @@ const SoundFX = (() => {
     return enabled;
   }
 
-  return { playPlace, playVanish, playBlocked, playTick, playWin, playClick, toggle };
+  return { playPlace, playVanish, playRotate, playThud, playBlocked, playTick, playWin, playClick, toggle };
 })();
 
 /* =================================================================
@@ -520,7 +516,7 @@ const Particles = (() => {
 })();
 
 /* =================================================================
-   5. 核心遊戲狀態 & 對稱型消失 Minimax AI
+   5. 核心遊戲狀態、重力旋轉純運算 & 支援旋轉戰術的 Minimax AI
    ================================================================= */
 const WIN_LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -531,9 +527,12 @@ const WIN_LINES = [
 const Game = {
   mode: 'local',          // 'local' | 'ai' | 'online' | 'quickbot'
   aiDiff: 'hard',
+  gravity: false,
   blitz: false,
   blind: false,
   queues: { X: [], O: [] },
+  placedAt: { X: [], O: [] }, // 記錄每顆棋子落子時間，用於盲棋旋轉後維持隱藏狀態
+  rotCooldown: { X: false, O: false },
   turn: 'X',
   roundNum: 1,
   step: 0,
@@ -545,6 +544,7 @@ const Game = {
   isLocked: false,
   aiTimer: null,
   blindTimers: [],
+  rotTimers: [],
   replayTimers: [],
   rematchMe: false,
   rematchPeer: false,
@@ -569,6 +569,51 @@ function getWinningLine(queue) {
   return null;
 }
 
+/**
+ * 純函式：將棋盤旋轉 90° ('cw' 順時針 | 'ccw' 逆時針) 並執行向下重力堆疊
+ * 嚴格保留每顆棋子在 queues.X / queues.O 中原本的出生順序！
+ */
+function simulateRotation(qX, qO, dir) {
+  const pieces = [];
+  qX.forEach((idx, order) => pieces.push({ owner: 'X', order, idx }));
+  qO.forEach((idx, order) => pieces.push({ owner: 'O', order, idx }));
+
+  // 1. 旋轉座標
+  pieces.forEach((p) => {
+    const r = Math.floor(p.idx / 3);
+    const c = p.idx % 3;
+    if (dir === 'cw') {
+      p.rotR = c;
+      p.rotC = 2 - r;
+    } else {
+      p.rotR = 2 - c;
+      p.rotC = r;
+    }
+  });
+
+  // 2. 各直欄由下往上堆疊（重力墜落）
+  const dropMap = {};
+  let maxDrop = 0;
+  for (let col = 0; col < 3; col++) {
+    const colPieces = pieces
+      .filter(p => p.rotC === col)
+      .sort((a, b) => b.rotR - a.rotR);
+
+    colPieces.forEach((p, stackIdx) => {
+      p.finalR = 2 - stackIdx;
+      p.finalIdx = p.finalR * 3 + col;
+      const dist = p.finalR - p.rotR;
+      dropMap[p.finalIdx] = dist;
+      if (dist > maxDrop) maxDrop = dist;
+    });
+  }
+
+  // 3. 依原本出生順序重建佇列
+  const nextX = pieces.filter(p => p.owner === 'X').sort((a, b) => a.order - b.order).map(p => p.finalIdx);
+  const nextO = pieces.filter(p => p.owner === 'O').sort((a, b) => a.order - b.order).map(p => p.finalIdx);
+  return { nextX, nextO, dropMap, maxDrop };
+}
+
 const AI = (() => {
   function avail(qA, qB) {
     const occ = new Set([...qA, ...qB]);
@@ -576,7 +621,7 @@ const AI = (() => {
     for (let i = 0; i < 9; i++) if (!occ.has(i)) res.push(i);
     return res;
   }
-  function apply(q, idx) { return q.length === 3 ? [q[1], q[2], idx] : [...q, idx]; }
+  function applyMove(q, idx) { return q.length === 3 ? [q[1], q[2], idx] : [...q, idx]; }
 
   function evaluate(aiQ, huQ, isAiTurn) {
     let score = 0;
@@ -595,61 +640,135 @@ const AI = (() => {
     return score;
   }
 
-  function minimax(aiQ, huQ, isMax, depth, maxDepth, alpha, beta) {
-    if (getWinningLine(aiQ)) return 100 - depth;
-    if (getWinningLine(huQ)) return depth - 100;
+  function minimax(aiQ, huQ, isMax, depth, maxDepth, alpha, beta, gravity, aiCd, huCd) {
     if (depth >= maxDepth) return evaluate(aiQ, huQ, isMax);
 
     const moves = avail(aiQ, huQ);
+    const canRot = gravity && (aiQ.length + huQ.length >= 2) && (isMax ? !aiCd : !huCd);
+
     if (isMax) {
       let best = -Infinity;
       for (const m of moves) {
-        const val = minimax(apply(aiQ, m), huQ, false, depth + 1, maxDepth, alpha, beta);
+        const nAi = applyMove(aiQ, m);
+        const val = getWinningLine(nAi)
+          ? (100 - depth)
+          : minimax(nAi, huQ, false, depth + 1, maxDepth, alpha, beta, gravity, false, huCd);
         if (val > best) best = val;
         if (best > alpha) alpha = best;
-        if (beta <= alpha) break;
+        if (beta <= alpha) return best;
+      }
+      if (canRot) {
+        for (const dir of ['cw', 'ccw']) {
+          const { nextX: nAi, nextO: nHu } = simulateRotation(aiQ, huQ, dir);
+          let val;
+          // 發動旋轉的一方優先判勝
+          if (getWinningLine(nAi)) val = 100 - depth;
+          else if (getWinningLine(nHu)) val = depth - 100;
+          else val = minimax(nAi, nHu, false, depth + 1, maxDepth, alpha, beta, gravity, true, huCd);
+          if (val > best) best = val;
+          if (best > alpha) alpha = best;
+          if (beta <= alpha) return best;
+        }
+      }
+      return best;
+    } else {
+      let best = Infinity;
+      for (const m of moves) {
+        const nHu = applyMove(huQ, m);
+        const val = getWinningLine(nHu)
+          ? (depth - 100)
+          : minimax(aiQ, nHu, true, depth + 1, maxDepth, alpha, beta, gravity, aiCd, false);
+        if (val < best) best = val;
+        if (best < beta) beta = best;
+        if (beta <= alpha) return best;
+      }
+      if (canRot) {
+        for (const dir of ['cw', 'ccw']) {
+          const { nextX: nAi, nextO: nHu } = simulateRotation(aiQ, huQ, dir);
+          let val;
+          if (getWinningLine(nHu)) val = depth - 100;
+          else if (getWinningLine(nAi)) val = 100 - depth;
+          else val = minimax(nAi, nHu, true, depth + 1, maxDepth, alpha, beta, gravity, aiCd, true);
+          if (val < best) best = val;
+          if (best < beta) beta = best;
+          if (beta <= alpha) return best;
+        }
       }
       return best;
     }
-    let best = Infinity;
-    for (const m of moves) {
-      const val = minimax(aiQ, apply(huQ, m), true, depth + 1, maxDepth, alpha, beta);
-      if (val < best) best = val;
-      if (best < beta) beta = best;
-      if (beta <= alpha) break;
-    }
-    return best;
   }
 
-  function chooseMove(aiQ, huQ, diff) {
+  function chooseAction(aiQ, huQ, diff, gravity, aiCd, huCd) {
     const moves = avail(aiQ, huQ);
-    if (!moves.length) return -1;
+    if (!moves.length) return null;
+    const canRot = gravity && (aiQ.length + huQ.length >= 2) && !aiCd;
 
     if (diff === 'easy') {
-      if (Math.random() < 0.32) {
-        for (const m of moves) if (getWinningLine(apply(aiQ, m))) return m;
+      if (Math.random() < 0.35) {
+        for (const m of moves) if (getWinningLine(applyMove(aiQ, m))) return { type: 'move', index: m };
+        if (canRot) {
+          for (const dir of ['cw', 'ccw']) {
+            const { nextX: nAi } = simulateRotation(aiQ, huQ, dir);
+            if (getWinningLine(nAi)) return { type: 'rotate', dir };
+          }
+        }
       }
-      return moves[Math.floor(Math.random() * moves.length)];
+      if (canRot && Math.random() < 0.16) {
+        return { type: 'rotate', dir: Math.random() < 0.5 ? 'cw' : 'ccw' };
+      }
+      return { type: 'move', index: moves[Math.floor(Math.random() * moves.length)] };
     }
 
     if (diff === 'medium') {
-      for (const m of moves) if (getWinningLine(apply(aiQ, m))) return m;
-      for (const m of moves) if (getWinningLine(apply(huQ, m))) return m;
-      if (moves.includes(4) && Math.random() < 0.65) return 4;
-      return moves[Math.floor(Math.random() * moves.length)];
+      // 1. 立即獲勝（落子或旋轉）
+      for (const m of moves) if (getWinningLine(applyMove(aiQ, m))) return { type: 'move', index: m };
+      if (canRot) {
+        for (const dir of ['cw', 'ccw']) {
+          const { nextX: nAi } = simulateRotation(aiQ, huQ, dir);
+          if (getWinningLine(nAi)) return { type: 'rotate', dir };
+        }
+      }
+      // 2. 擋住對手落子獲勝
+      for (const m of moves) if (getWinningLine(applyMove(huQ, m))) return { type: 'move', index: m };
+      // 3. 偶爾旋轉打亂局勢（但避免轉完送對手贏）
+      if (canRot && Math.random() < 0.24) {
+        const safeDirs = ['cw', 'ccw'].filter(dir => !getWinningLine(simulateRotation(aiQ, huQ, dir).nextO));
+        if (safeDirs.length) return { type: 'rotate', dir: safeDirs[Math.floor(Math.random() * safeDirs.length)] };
+      }
+      if (moves.includes(4) && Math.random() < 0.65) return { type: 'move', index: 4 };
+      return { type: 'move', index: moves[Math.floor(Math.random() * moves.length)] };
     }
 
+    // 困難模式：完整 Alpha-Beta 推演（含旋轉分支）
+    const maxDepth = gravity ? 5 : 6;
     let bestScore = -Infinity;
-    let bestMoves = [];
+    let bestActions = [];
+
     for (const m of moves) {
-      const s = minimax(apply(aiQ, m), huQ, false, 1, 6, -Infinity, Infinity);
-      if (s > bestScore) { bestScore = s; bestMoves = [m]; }
-      else if (s === bestScore) bestMoves.push(m);
+      const nAi = applyMove(aiQ, m);
+      const s = getWinningLine(nAi)
+        ? 99
+        : minimax(nAi, huQ, false, 1, maxDepth, -Infinity, Infinity, gravity, false, huCd);
+      if (s > bestScore) { bestScore = s; bestActions = [{ type: 'move', index: m }]; }
+      else if (s === bestScore) bestActions.push({ type: 'move', index: m });
     }
-    return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+
+    if (canRot) {
+      for (const dir of ['cw', 'ccw']) {
+        const { nextX: nAi, nextO: nHu } = simulateRotation(aiQ, huQ, dir);
+        let s;
+        if (getWinningLine(nAi)) s = 99;
+        else if (getWinningLine(nHu)) s = -99;
+        else s = minimax(nAi, nHu, false, 1, maxDepth, -Infinity, Infinity, gravity, true, huCd);
+        if (s > bestScore) { bestScore = s; bestActions = [{ type: 'rotate', dir }]; }
+        else if (s === bestScore) bestActions.push({ type: 'rotate', dir });
+      }
+    }
+
+    return bestActions[Math.floor(Math.random() * bestActions.length)];
   }
 
-  return { chooseMove };
+  return { chooseAction };
 })();
 
 /* =================================================================
@@ -739,7 +858,7 @@ function handleTurnTimeout() {
 }
 
 /* =================================================================
-   7. PeerJS P2P 連線 + 公開快速排位（同步頭像照片與動態頭像框）
+   7. PeerJS P2P 連線 + 公開快速排位（8 秒優先真人配對 + 同步重力模式）
    ================================================================= */
 const Net = (() => {
   const PREFIX_ROOM = 'inf-ttt-v2-';
@@ -867,11 +986,12 @@ const Net = (() => {
         const me = myHandshakeInfo();
         const useBlitz = data.qm ? true : document.getElementById('toggle-online-blitz').checked;
         const useBlind = data.qm ? false : document.getElementById('toggle-online-blind').checked;
+        const useGravity = data.qm ? false : document.getElementById('toggle-online-gravity').checked;
         Game.players.X = me;
         Game.players.O = opp;
-        send({ type: 'START', players: Game.players, blitz: useBlitz, blind: useBlind });
+        send({ type: 'START', players: Game.players, blitz: useBlitz, blind: useBlind, gravity: useGravity });
         UI.closeModal('modal-quickmatch');
-        startGame('online', 'X', useBlitz, useBlind);
+        startGame('online', 'X', useBlitz, useBlind, useGravity);
         break;
       }
       case 'START':
@@ -880,11 +1000,16 @@ const Net = (() => {
         clearTimeout(qmFallbackTimer);
         if (data.players) Game.players = data.players;
         UI.closeModal('modal-quickmatch');
-        startGame('online', 'O', Boolean(data.blitz), Boolean(data.blind));
+        startGame('online', 'O', Boolean(data.blitz), Boolean(data.blind), Boolean(data.gravity));
         break;
       case 'MOVE':
-        if (Game.gameOver || data.step !== Game.step + 1 || Game.turn === Game.myRole) return;
+        if (Game.gameOver || Game.isLocked || data.step !== Game.step + 1 || Game.turn === Game.myRole) return;
         executeMove(data.index);
+        break;
+      case 'ROTATE':
+        if (!Game.gravity || Game.gameOver || Game.isLocked || data.step !== Game.step + 1 || Game.turn === Game.myRole) return;
+        if (data.dir !== 'cw' && data.dir !== 'ccw') return;
+        executeRotate(data.dir);
         break;
       case 'EMOTE': {
         const oppRole = Game.myRole === 'X' ? 'O' : 'X';
@@ -954,14 +1079,14 @@ const Net = (() => {
   function startQuickMatch() {
     cancelQuickMatch();
     UI.openModal('modal-quickmatch');
-    document.getElementById('qm-status').textContent = '正在配對相近段位對手...';
+    document.getElementById('qm-status').textContent = '優先搜尋在線真人對手中...';
     qmActive = true;
     qmMatched = false;
 
     qmFallbackTimer = setTimeout(() => {
       if (!qmActive || qmMatched) return;
       launchQuickBotMatch();
-    }, 6500);
+    }, QUICK_MATCH_WAIT_MS);
 
     if (typeof window.Peer === 'undefined') return;
     probeQuickSlot(0);
@@ -1063,7 +1188,7 @@ const Net = (() => {
     Game.players[oppRole] = { name: botName, elo: botElo, skin: botSkin, fx: botFx, avatar: '', frame: botFrame };
 
     UI.closeModal('modal-quickmatch');
-    startGame('quickbot', myRole, true, false);
+    startGame('quickbot', myRole, true, false, false);
   }
 
   function reconnect() {
@@ -1076,10 +1201,12 @@ const Net = (() => {
 })();
 
 /* =================================================================
-   8. UI 渲染、4 分頁免費外觀工作室、無限分頁排行榜
+   8. UI 渲染、重力按鈕狀態、4 分頁外觀工作室、排行榜
    ================================================================= */
 const UI = (() => {
   const boardEl = document.getElementById('board');
+  const boardStage = document.getElementById('board-stage');
+  const boardWrap = document.getElementById('board-wrap');
   const winSvg = document.getElementById('win-line-svg');
   const toastEl = document.getElementById('toast');
   let toastTimer = null;
@@ -1105,6 +1232,11 @@ const UI = (() => {
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }
 
+  function getCellStepPx() {
+    const first = boardEl.children[0];
+    return first ? (first.getBoundingClientRect().height + 10) : 112;
+  }
+
   function playVanishEffect(index, player) {
     const cell = boardEl.children[index];
     const pInfo = Game.players[player];
@@ -1126,7 +1258,7 @@ const UI = (() => {
     setTimeout(() => cell.classList.remove('blocked-shake'), 300);
   }
 
-  function scheduleBlindHide(index, expectedSkinKey) {
+  function scheduleBlindHide(index, expectedSkinKey, delayMs = BLIND_DELAY_MS) {
     if (!Game.blind || Game.isReplaying) return;
     const t = setTimeout(() => {
       if (Game.gameOver || Game.isReplaying) return;
@@ -1134,33 +1266,99 @@ const UI = (() => {
       if (!cell || cell.dataset.skinKey !== expectedSkinKey) return;
       const svg = cell.querySelector(':scope > .piece-svg');
       if (svg) svg.classList.add('blind-hidden');
-    }, BLIND_DELAY_MS);
+    }, Math.max(0, delayMs));
     Game.blindTimers.push(t);
   }
 
-  function renderBoard(queues = Game.queues, newlyPlacedIndex = -1) {
+  function updateRotateControls() {
+    const bar = document.getElementById('rotate-bar');
+    const btnCcw = document.getElementById('btn-rotate-ccw');
+    const btnCw = document.getElementById('btn-rotate-cw');
+    const hint = document.getElementById('rotate-hint');
+
+    if (!Game.gravity) {
+      bar.classList.remove('visible');
+      return;
+    }
+    bar.classList.add('visible');
+
+    const totalPieces = Game.queues.X.length + Game.queues.O.length;
+    const humanTurn = isHumanTurn();
+    const inCd = Game.rotCooldown[Game.turn];
+    const canRot = !Game.gameOver && !Game.isLocked && !Game.isReplaying && humanTurn && totalPieces >= 2 && !inCd;
+
+    btnCcw.disabled = !canRot;
+    btnCw.disabled = !canRot;
+    hint.classList.remove('cd');
+
+    if (Game.isReplaying) hint.textContent = '回放中';
+    else if (Game.gameOver) hint.textContent = '對局結束';
+    else if (!humanTurn) hint.textContent = '等待對手';
+    else if (totalPieces < 2) hint.textContent = '滿 2 子解鎖';
+    else if (inCd) { hint.textContent = '冷卻 1 回合'; hint.classList.add('cd'); }
+    else hint.textContent = '可旋轉';
+  }
+
+  function resetRotationVisuals() {
+    boardStage.classList.remove('rot-anim', 'rot-cw', 'rot-ccw');
+    boardEl.classList.remove('dropping');
+    boardWrap.classList.remove('drop-thud');
+  }
+
+  /**
+   * 渲染棋盤
+   * opts.forceRebuild: 重力旋轉後整盤重繪（無 popIn，依 dropMap 執行重力滑落）
+   */
+  function renderBoard(queues = Game.queues, newlyPlacedIndex = -1, opts = {}) {
     const cells = boardEl.children;
+    const { forceRebuild = false, dropMap = null } = opts;
+    const stepPx = dropMap ? getCellStepPx() : 0;
+    const now = Date.now();
+
     boardEl.classList.toggle('revealed', Game.gameOver || Game.isReplaying);
 
     for (let i = 0; i < 9; i++) {
       const cell = cells[i];
-      const owner = queues.X.includes(i) ? 'X' : (queues.O.includes(i) ? 'O' : '');
+      const idxX = queues.X.indexOf(i);
+      const idxO = queues.O.indexOf(i);
+      const owner = idxX !== -1 ? 'X' : (idxO !== -1 ? 'O' : '');
       const skinKey = owner ? `${owner}:${Game.players[owner].skin}:${Game.step}` : '';
 
       if (!owner) {
-        if (cell.dataset.owner) {
+        if (cell.dataset.owner || forceRebuild) {
           cell.dataset.owner = '';
           cell.dataset.skinKey = '';
           const old = cell.querySelector(':scope > .piece-svg');
           if (old) old.remove();
         }
-      } else if (cell.dataset.owner !== owner || i === newlyPlacedIndex) {
+      } else if (forceRebuild || cell.dataset.owner !== owner || i === newlyPlacedIndex) {
         cell.dataset.owner = owner;
         cell.dataset.skinKey = skinKey;
         const old = cell.querySelector(':scope > .piece-svg');
         if (old) old.remove();
         cell.insertAdjacentHTML('beforeend', renderPieceSVG(owner, Game.players[owner].skin));
-        if (i === newlyPlacedIndex) scheduleBlindHide(i, skinKey);
+
+        const svg = cell.querySelector(':scope > .piece-svg');
+        if (forceRebuild && svg) {
+          const dropRows = dropMap ? (dropMap[i] || 0) : 0;
+          if (dropRows > 0) {
+            svg.style.setProperty('--drop-from', `${-dropRows * stepPx}px`);
+            svg.classList.add('gravity-drop');
+          } else {
+            // 原地未掉落的棋子維持靜止，避免旋轉後重新跳出
+            svg.style.animation = 'none';
+          }
+          // 盲棋模式：維持原本已經隱形的棋子不洩漏
+          if (Game.blind && !Game.gameOver && !Game.isReplaying) {
+            const qOrder = owner === 'X' ? idxX : idxO;
+            const ts = Game.placedAt[owner]?.[qOrder] || 0;
+            const remain = BLIND_DELAY_MS - (now - ts);
+            if (remain <= 0) svg.classList.add('blind-hidden');
+            else scheduleBlindHide(i, skinKey, remain);
+          }
+        } else if (i === newlyPlacedIndex) {
+          scheduleBlindHide(i, skinKey, BLIND_DELAY_MS);
+        }
       }
 
       cell.classList.toggle('occupied', Boolean(owner));
@@ -1168,6 +1366,7 @@ const UI = (() => {
 
     updateBars('dots-x', queues.X.length, 'filled-x');
     updateBars('dots-o', queues.O.length, 'filled-o');
+    updateRotateControls();
 
     if (Game.isReplaying) return;
 
@@ -1178,10 +1377,10 @@ const UI = (() => {
     if (!Game.gameOver) {
       if (Game.mode === 'online' || Game.mode === 'quickbot') {
         banner.textContent = Game.turn === Game.myRole
-          ? `輪到你落子 (${Game.myRole})`
+          ? `輪到你行動 (${Game.myRole})`
           : `等待 ${Game.players[Game.turn].name} 思考...`;
       } else if (Game.mode === 'ai') {
-        banner.textContent = Game.turn === 'X' ? '輪到你落子 (X)' : 'AI 思考中...';
+        banner.textContent = Game.turn === 'X' ? '輪到你行動 (X)' : 'AI 思考中...';
       } else {
         banner.textContent = `輪到 ${Game.players[Game.turn].name}`;
       }
@@ -1195,7 +1394,7 @@ const UI = (() => {
 
   function drawWinLine(line, winner) {
     if (!line) return;
-    const wrapRect = document.getElementById('board-wrap').getBoundingClientRect();
+    const wrapRect = boardWrap.getBoundingClientRect();
     const p1 = getCellCenter(line[0]);
     const p2 = getCellCenter(line[2]);
     const color = resolvePieceColor(winner, Game.players[winner].skin);
@@ -1400,6 +1599,8 @@ const UI = (() => {
   return {
     initBoardDOM,
     renderBoard,
+    updateRotateControls,
+    resetRotationVisuals,
     playVanishEffect,
     flashBlockedCell,
     drawWinLine,
@@ -1454,20 +1655,41 @@ const UI = (() => {
 })();
 
 /* =================================================================
-   9. 遊戲流程、盲棋、重播與分享圖卡
+   9. 遊戲流程、兩段式重力旋轉動畫、重播與分享圖卡
    ================================================================= */
 function clearBlindTimers() {
   Game.blindTimers.forEach(t => clearTimeout(t));
   Game.blindTimers = [];
 }
 
-function startGame(mode, myRole = 'X', blitz = false, blind = false) {
+function clearRotTimers() {
+  Game.rotTimers.forEach(t => clearTimeout(t));
+  Game.rotTimers = [];
+  UI.resetRotationVisuals();
+}
+
+function isBotTurn() {
+  if (Game.mode === 'ai') return Game.turn === 'O';
+  if (Game.mode === 'quickbot') return Game.turn !== Game.myRole;
+  return false;
+}
+
+function isHumanTurn() {
+  if (Game.mode === 'local') return true;
+  if (Game.mode === 'ai') return Game.turn === 'X';
+  return Game.turn === Game.myRole;
+}
+
+function startGame(mode, myRole = 'X', blitz = false, blind = false, gravity = false) {
   Game.mode = mode;
   Game.myRole = myRole;
   Game.blitz = blitz;
   Game.blind = blind;
+  Game.gravity = gravity;
   Game.roundNum = 1;
   Game.scores = { X: 0, O: 0 };
+
+  document.getElementById('screen-game').classList.toggle('gravity-active', gravity);
 
   const p = Cloud.getProfile();
   const netBar = document.getElementById('net-bar');
@@ -1498,7 +1720,6 @@ function startGame(mode, myRole = 'X', blitz = false, blind = false) {
     document.getElementById('net-room-pill').textContent = Net.getRoomCode();
   }
 
-  // 渲染雙方對戰頭像與頭像框
   applyAvatarDOM(document.getElementById('game-avatar-wrap-x'), document.getElementById('game-avatar-x'), Game.players.X, 'avatar-sm');
   applyAvatarDOM(document.getElementById('game-avatar-wrap-o'), document.getElementById('game-avatar-o'), Game.players.O, 'avatar-sm');
 
@@ -1508,6 +1729,7 @@ function startGame(mode, myRole = 'X', blitz = false, blind = false) {
   document.getElementById('elo-o').textContent = Game.players.O.elo ? `ELO ${Game.players.O.elo}` : '';
 
   const tags = [];
+  if (gravity) tags.push('<span class="mode-tag gravity">重力旋轉</span>');
   if (blitz) tags.push('<span class="mode-tag">6s 快棋</span>');
   if (blind) tags.push('<span class="mode-tag blind">盲棋</span>');
   document.getElementById('mode-tags').innerHTML = tags.join('');
@@ -1525,9 +1747,12 @@ function resetRound() {
   stopReplay(false);
   clearTimeout(Game.aiTimer);
   clearBlindTimers();
+  clearRotTimers();
   TurnTimer.stop();
 
   Game.queues = { X: [], O: [] };
+  Game.placedAt = { X: [], O: [] };
+  Game.rotCooldown = { X: false, O: false };
   Game.history = [];
   Game.winLine = null;
   Game.lastWinner = null;
@@ -1546,7 +1771,7 @@ function resetRound() {
   UI.renderBoard();
   TurnTimer.start();
 
-  if (isBotTurn()) triggerBotMove();
+  if (isBotTurn()) triggerBotAction();
 }
 
 function nextRound() {
@@ -1554,16 +1779,9 @@ function nextRound() {
   resetRound();
 }
 
-function isBotTurn() {
-  if (Game.mode === 'ai') return Game.turn === 'O';
-  if (Game.mode === 'quickbot') return Game.turn !== Game.myRole;
-  return false;
-}
-
 function handleCellClick(index) {
   if (Game.gameOver || Game.isLocked || Game.isReplaying) return;
-  if ((Game.mode === 'online' || Game.mode === 'quickbot') && Game.turn !== Game.myRole) return;
-  if (Game.mode === 'ai' && Game.turn !== 'X') return;
+  if (!isHumanTurn()) return;
 
   if (Game.queues.X.includes(index) || Game.queues.O.includes(index)) {
     if (Game.blind) {
@@ -1578,15 +1796,27 @@ function handleCellClick(index) {
   executeMove(index);
 }
 
+function handleRotateClick(dir) {
+  if (!Game.gravity || Game.gameOver || Game.isLocked || Game.isReplaying) return;
+  if (!isHumanTurn()) return;
+  if (Game.queues.X.length + Game.queues.O.length < 2) return;
+  if (Game.rotCooldown[Game.turn]) return;
+
+  if (Game.mode === 'online') Net.send({ type: 'ROTATE', dir, step: Game.step + 1 });
+  executeRotate(dir);
+}
+
 function executeMove(index) {
   if (Game.gameOver) return;
   const player = Game.turn;
   const q = Game.queues[player];
+  const tsList = Game.placedAt[player];
   const pInfo = Game.players[player];
   let vanishedIdx = null;
 
   if (q.length === 3) {
     vanishedIdx = q.shift();
+    tsList.shift();
     UI.playVanishEffect(vanishedIdx, player);
     SoundFX.playVanish();
     vibrate([12, 22, 12]);
@@ -1595,8 +1825,11 @@ function executeMove(index) {
   }
 
   q.push(index);
+  tsList.push(Date.now());
+  // 正常落子後，解除該玩家的旋轉冷卻
+  Game.rotCooldown[player] = false;
   Game.step += 1;
-  Game.history.push({ player, index, vanishedIdx });
+  Game.history.push({ type: 'move', player, index, vanishedIdx });
 
   const tense = Game.queues.X.length === 3 && Game.queues.O.length === 3;
   SoundFX.playPlace(player, tense);
@@ -1614,14 +1847,109 @@ function executeMove(index) {
   UI.renderBoard(Game.queues, index);
   TurnTimer.start();
 
-  if (isBotTurn()) triggerBotMove();
+  if (isBotTurn()) triggerBotAction();
 }
 
-function triggerBotMove() {
+/** 兩段式物理旋轉＋重力墜落（320ms 棋盤轉 90° -> 250ms 重力落地彈跳） */
+function playRotationAnimation(dir, targetQueues, dropMap, maxDrop, onDone, timerBucket = Game.rotTimers) {
+  const stage = document.getElementById('board-stage');
+  const board = document.getElementById('board');
+  const wrap = document.getElementById('board-wrap');
+
+  SoundFX.playRotate();
+  vibrate(14);
+
+  // 第一段：順滑旋轉 90°
+  stage.classList.remove('rot-anim', 'rot-cw', 'rot-ccw');
+  void stage.offsetWidth;
+  stage.classList.add('rot-anim', dir === 'cw' ? 'rot-cw' : 'rot-ccw');
+
+  const t1 = setTimeout(() => {
+    // 第二段：瞬間對齊座標並執行重力滑落
+    stage.classList.remove('rot-anim', 'rot-cw', 'rot-ccw');
+    board.classList.add('dropping');
+    UI.renderBoard(targetQueues, -1, { forceRebuild: true, dropMap });
+
+    if (maxDrop > 0) {
+      const tThud = setTimeout(() => {
+        SoundFX.playThud();
+        vibrate(18);
+        wrap.classList.remove('drop-thud');
+        void wrap.offsetWidth;
+        wrap.classList.add('drop-thud');
+        // 在落地格位釋放微塵粒子
+        Object.keys(dropMap).forEach((idxStr) => {
+          const idx = Number(idxStr);
+          if (dropMap[idx] > 0) {
+            const owner = targetQueues.X.includes(idx) ? 'X' : 'O';
+            const pos = UI.getCellCenter(idx);
+            Particles.spawnEffect(pos.x, pos.y + 12, resolvePieceColor(owner, Game.players[owner].skin), 'spark', 0.42);
+          }
+        });
+      }, 185);
+      timerBucket.push(tThud);
+    }
+
+    const t2 = setTimeout(() => {
+      board.classList.remove('dropping');
+      wrap.classList.remove('drop-thud');
+      if (onDone) onDone();
+    }, maxDrop > 0 ? 270 : 90);
+    timerBucket.push(t2);
+  }, 325);
+  timerBucket.push(t1);
+}
+
+function executeRotate(dir) {
+  if (Game.gameOver || !Game.gravity) return;
+  const player = Game.turn;
+  const opp = player === 'X' ? 'O' : 'X';
+
   Game.isLocked = true;
+  TurnTimer.stop();
+  UI.updateRotateControls();
+  document.getElementById('turn-banner').textContent =
+    `${Game.players[player].name} 發動${dir === 'cw' ? '順時針' : '逆時針'}重力旋轉！`;
+
+  const { nextX, nextO, dropMap, maxDrop } = simulateRotation(Game.queues.X, Game.queues.O, dir);
+
+  Game.queues = { X: nextX, O: nextO };
+  // 旋轉後進入 1 回合冷卻（下次輪到自己時必須落子）
+  Game.rotCooldown[player] = true;
+  Game.step += 1;
+  Game.history.push({ type: 'rotate', player, dir });
+
+  playRotationAnimation(dir, Game.queues, dropMap, maxDrop, () => {
+    if (Game.gameOver) return;
+    Game.isLocked = false;
+
+    const myWin = getWinningLine(Game.queues[player]);
+    const oppWin = getWinningLine(Game.queues[opp]);
+
+    // 同時連線時，判定發動旋轉的一方獲勝
+    if (myWin) {
+      finishRound(player, myWin, `重力旋轉翻盤！共 ${Game.step} 手獲勝`);
+      return;
+    }
+    if (oppWin) {
+      finishRound(opp, oppWin, `重力旋轉助攻對手！共 ${Game.step} 手`);
+      return;
+    }
+
+    Game.turn = opp;
+    UI.renderBoard(Game.queues);
+    TurnTimer.start();
+
+    if (isBotTurn()) triggerBotAction();
+  });
+}
+
+function triggerBotAction() {
+  Game.isLocked = true;
+  UI.updateRotateControls();
   clearTimeout(Game.aiTimer);
 
-  const delay = Game.mode === 'quickbot' ? 600 + Math.random() * 1200 : 340;
+  const delay = Game.mode === 'quickbot' ? 600 + Math.random() * 1200 : 380;
   Game.aiTimer = setTimeout(() => {
     if (Game.gameOver || !isBotTurn()) return;
     const botRole = Game.turn;
@@ -1636,14 +1964,24 @@ function triggerBotMove() {
       else diff = r < 0.76 ? 'hard' : 'medium';
     }
 
-    const move = AI.chooseMove(Game.queues[botRole], Game.queues[humanRole], diff);
+    const action = AI.chooseAction(
+      Game.queues[botRole],
+      Game.queues[humanRole],
+      diff,
+      Game.gravity,
+      Game.rotCooldown[botRole],
+      Game.rotCooldown[humanRole]
+    );
     Game.isLocked = false;
-    if (move !== -1) executeMove(move);
+    if (!action) return;
+    if (action.type === 'rotate') executeRotate(action.dir);
+    else executeMove(action.index);
   }, delay);
 }
 
 async function finishRound(winner, winLine, reason) {
   Game.gameOver = true;
+  Game.isLocked = false;
   Game.winLine = winLine;
   Game.lastWinner = winner;
   Game.lastWinReason = reason;
@@ -1728,6 +2066,7 @@ function openGameOverModal() {
   UI.openModal('modal-gameover');
 }
 
+/* 局末極速重播（完整重演落子與重力旋轉） */
 function startReplay() {
   if (!Game.history.length) return;
   stopReplay(false);
@@ -1739,11 +2078,31 @@ function startReplay() {
   const tempQ = { X: [], O: [] };
   UI.renderBoard(tempQ);
 
-  Game.history.forEach((step, idx) => {
-    const t = setTimeout(() => {
-      if (!Game.isReplaying) return;
-      document.getElementById('replay-step-text').textContent = `REPLAY · 第 ${idx + 1} / ${Game.history.length} 手`;
-      if (step.vanishedIdx !== null) {
+  function runStep(idx) {
+    if (!Game.isReplaying) return;
+    if (idx >= Game.history.length) {
+      if (Game.winLine) UI.drawWinLine(Game.winLine, Game.lastWinner);
+      const doneT = setTimeout(() => stopReplay(true), 900);
+      Game.replayTimers.push(doneT);
+      return;
+    }
+
+    const step = Game.history[idx];
+    const label = step.type === 'rotate'
+      ? `REPLAY · 第 ${idx + 1}/${Game.history.length} 手（${step.dir === 'cw' ? '右轉' : '左轉'}）`
+      : `REPLAY · 第 ${idx + 1}/${Game.history.length} 手`;
+    document.getElementById('replay-step-text').textContent = label;
+
+    if (step.type === 'rotate') {
+      const { nextX, nextO, dropMap, maxDrop } = simulateRotation(tempQ.X, tempQ.O, step.dir);
+      tempQ.X = nextX;
+      tempQ.O = nextO;
+      playRotationAnimation(step.dir, tempQ, dropMap, maxDrop, () => {
+        const nextT = setTimeout(() => runStep(idx + 1), 220);
+        Game.replayTimers.push(nextT);
+      }, Game.replayTimers);
+    } else {
+      if (step.vanishedIdx !== null && step.vanishedIdx !== undefined) {
         tempQ[step.player].shift();
         UI.playVanishEffect(step.vanishedIdx, step.player);
         SoundFX.playVanish();
@@ -1751,26 +2110,23 @@ function startReplay() {
       tempQ[step.player].push(step.index);
       UI.renderBoard(tempQ, step.index);
       SoundFX.playPlace(step.player, tempQ.X.length === 3 && tempQ.O.length === 3);
-    }, 280 + idx * 420);
-    Game.replayTimers.push(t);
-  });
+      const nextT = setTimeout(() => runStep(idx + 1), 430);
+      Game.replayTimers.push(nextT);
+    }
+  }
 
-  const endTimer = setTimeout(() => {
-    if (!Game.isReplaying) return;
-    if (Game.winLine) UI.drawWinLine(Game.winLine, Game.lastWinner);
-    const doneTimer = setTimeout(() => stopReplay(true), 850);
-    Game.replayTimers.push(doneTimer);
-  }, 280 + Game.history.length * 420);
-  Game.replayTimers.push(endTimer);
+  const startT = setTimeout(() => runStep(0), 260);
+  Game.replayTimers.push(startT);
 }
 
 function stopReplay(reopenModal = false) {
   Game.replayTimers.forEach(t => clearTimeout(t));
   Game.replayTimers = [];
+  UI.resetRotationVisuals();
   if (!Game.isReplaying) return;
   Game.isReplaying = false;
   document.getElementById('replay-banner').classList.remove('show');
-  UI.renderBoard(Game.queues);
+  UI.renderBoard(Game.queues, -1, { forceRebuild: true });
   if (Game.winLine) UI.drawWinLine(Game.winLine, Game.lastWinner);
   if (reopenModal && Game.gameOver) openGameOverModal();
 }
@@ -1793,6 +2149,7 @@ async function shareResultCard() {
   ctx.fill();
 
   const tags = [];
+  if (Game.gravity) tags.push('重力旋轉');
   if (Game.blitz) tags.push('6秒快棋');
   if (Game.blind) tags.push('記憶盲棋');
   const modeStr = tags.length ? tags.join(' · ') : '經典無提示';
@@ -1930,6 +2287,10 @@ document.getElementById('btn-sound').addEventListener('click', () => SoundFX.tog
 document.getElementById('btn-rules').addEventListener('click', () => { SoundFX.playClick(); UI.openModal('modal-rules'); });
 document.getElementById('btn-close-rules').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-rules'); });
 
+// 重力旋轉按鈕
+document.getElementById('btn-rotate-ccw').addEventListener('click', () => handleRotateClick('ccw'));
+document.getElementById('btn-rotate-cw').addEventListener('click', () => handleRotateClick('cw'));
+
 // 外觀與頭像框工作室
 function openStyleStudio(tab = 'skins') {
   SoundFX.playClick();
@@ -1967,7 +2328,7 @@ document.getElementById('style-grid').addEventListener('click', async (e) => {
   }
 });
 
-// 全球排行榜（不限 20 人，支援載入更多）
+// 全球排行榜
 document.getElementById('btn-leaderboard').addEventListener('click', () => { SoundFX.playClick(); UI.loadLeaderboard(true); });
 document.getElementById('lb-load-more').addEventListener('click', () => { SoundFX.playClick(); UI.loadLeaderboard(false); });
 document.getElementById('btn-close-lb').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-leaderboard'); });
@@ -2037,7 +2398,8 @@ document.getElementById('btn-start-local').addEventListener('click', () => {
   startGame(
     'local', 'X',
     document.getElementById('toggle-offline-blitz').checked,
-    document.getElementById('toggle-offline-blind').checked
+    document.getElementById('toggle-offline-blind').checked,
+    document.getElementById('toggle-offline-gravity').checked
   );
 });
 document.querySelectorAll('.diff-btn').forEach(btn => {
@@ -2047,7 +2409,8 @@ document.querySelectorAll('.diff-btn').forEach(btn => {
     startGame(
       'ai', 'X',
       document.getElementById('toggle-offline-blitz').checked,
-      document.getElementById('toggle-offline-blind').checked
+      document.getElementById('toggle-offline-blind').checked,
+      document.getElementById('toggle-offline-gravity').checked
     );
   });
 });
@@ -2111,6 +2474,7 @@ function backToLobby() {
   stopReplay(false);
   clearTimeout(Game.aiTimer);
   clearBlindTimers();
+  clearRotTimers();
   TurnTimer.stop();
   Net.cancelQuickMatch();
   UI.closeModal('modal-gameover');
