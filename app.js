@@ -3275,3 +3275,199 @@ if (document.readyState === 'loading') {
 } else {
   checkInviteLink();
 }
+/* =================================================================
+   11. 雙軌全站公告系統（大廳置頂條 + 未讀彈窗 + 管理員即時發布器）
+   ================================================================= */
+const Ann = (() => {
+  const READ_KEY = 'inf_ttt_ann_read_v1';
+  const TAG_CLS = { '公告': '', '更新': 'tag-update', '活動': 'tag-event', '維護': 'tag-warn' };
+
+  let current = null;
+  let authSettled = false;
+  let selectedTag = '公告';
+
+  function isRead(ann) {
+    if (!ann?.updatedAt) return true;
+    try { return localStorage.getItem(READ_KEY) === String(ann.updatedAt); }
+    catch (_) { return false; }
+  }
+
+  function markRead(ann) {
+    if (!ann?.updatedAt) return;
+    try { localStorage.setItem(READ_KEY, String(ann.updatedAt)); } catch (_) {}
+    document.getElementById('ann-unread-dot')?.classList.remove('show');
+  }
+
+  function formatTime(ts) {
+    if (!ts) return '';
+    const d = new Date(Number(ts));
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function applyTag(el, tag) {
+    if (!el) return;
+    const t = TAG_CLS[tag] !== undefined ? tag : '公告';
+    el.textContent = t;
+    el.className = `ann-tag ${TAG_CLS[t]}`.trim();
+  }
+
+  function renderBanner() {
+    const banner = document.getElementById('ann-banner');
+    if (!banner) return;
+    if (!current || !current.active || !current.title) {
+      banner.classList.remove('show');
+      return;
+    }
+    applyTag(document.getElementById('ann-banner-tag'), current.tag);
+    document.getElementById('ann-banner-title').textContent = current.title;
+    document.getElementById('ann-unread-dot')?.classList.toggle('show', !isRead(current));
+    banner.classList.add('show');
+  }
+
+  function openReader() {
+    if (!current || !current.active) return;
+    applyTag(document.getElementById('ann-modal-tag'), current.tag);
+    document.getElementById('ann-modal-time').textContent = formatTime(current.updatedAt);
+    document.getElementById('ann-modal-title').textContent = current.title;
+    document.getElementById('ann-modal-body').textContent = current.body;
+    UI.openModal('modal-announcement');
+  }
+
+  function closeReader() {
+    markRead(current);
+    UI.closeModal('modal-announcement');
+  }
+
+  function maybeAutoPopup() {
+    if (!authSettled || !current || !current.active || !current.popup) return;
+    if (isRead(current)) return;
+
+    const busy =
+      document.getElementById('screen-game')?.classList.contains('active') ||
+      document.getElementById('modal-welcome')?.classList.contains('open') ||
+      document.getElementById('modal-online')?.classList.contains('open') ||
+      document.getElementById('modal-quickmatch')?.classList.contains('open') ||
+      document.getElementById('modal-admin')?.classList.contains('open') ||
+      document.getElementById('modal-announcement')?.classList.contains('open');
+
+    if (!busy) openReader();
+  }
+
+  function setPickerTag(tag) {
+    selectedTag = TAG_CLS[tag] !== undefined ? tag : '公告';
+    document.querySelectorAll('#admin-ann-tags .ann-pick-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tag === selectedTag);
+    });
+  }
+
+  function syncAdminStatus() {
+    const statusEl = document.getElementById('admin-ann-status');
+    const clearBtn = document.getElementById('btn-admin-ann-clear');
+    const live = Boolean(current && current.active && current.title);
+    if (statusEl) {
+      statusEl.textContent = live ? (current.popup ? '刊登中 · 彈窗' : '刊登中') : '未發布';
+      statusEl.classList.toggle('live', live);
+    }
+    if (clearBtn) clearBtn.disabled = !live;
+  }
+
+  function syncAdminForm() {
+    syncAdminStatus();
+    const titleEl = document.getElementById('admin-ann-title');
+    const bodyEl = document.getElementById('admin-ann-content');
+    const popEl = document.getElementById('admin-ann-popup');
+    if (!titleEl || !bodyEl || !popEl) return;
+
+    if (current && current.active) {
+      setPickerTag(current.tag || '公告');
+      titleEl.value = current.title || '';
+      bodyEl.value = current.body || '';
+      popEl.checked = Boolean(current.popup);
+    } else {
+      setPickerTag('公告');
+      titleEl.value = '';
+      bodyEl.value = '';
+      popEl.checked = false;
+    }
+  }
+
+  function init() {
+    document.getElementById('ann-banner')?.addEventListener('click', () => {
+      SoundFX.playClick();
+      openReader();
+    });
+    document.getElementById('btn-close-ann')?.addEventListener('click', () => {
+      SoundFX.playClick();
+      closeReader();
+    });
+    document.getElementById('modal-announcement')?.addEventListener('click', (e) => {
+      if (e.target.id === 'modal-announcement') closeReader();
+    });
+
+    document.getElementById('btn-open-admin')?.addEventListener('click', syncAdminForm);
+    document.getElementById('btn-admin-refresh')?.addEventListener('click', syncAdminForm);
+    document.getElementById('btn-welcome-guest')?.addEventListener('click', () => {
+      setTimeout(maybeAutoPopup, 280);
+    });
+
+    document.getElementById('admin-ann-tags')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.ann-pick-btn');
+      if (!btn) return;
+      SoundFX.playClick();
+      setPickerTag(btn.dataset.tag);
+    });
+
+    document.getElementById('btn-admin-ann-save')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const title = document.getElementById('admin-ann-title').value;
+      const body = document.getElementById('admin-ann-content').value;
+      const popup = document.getElementById('admin-ann-popup').checked;
+
+      btn.disabled = true;
+      btn.textContent = '發布中...';
+      try {
+        await Cloud.adminSaveAnnouncement({ tag: selectedTag, title, body, popup });
+        SoundFX.playClick();
+        UI.toast(popup ? '公告已發布（置頂條＋強制彈窗）' : '公告已發布至大廳置頂條！');
+      } catch (err) {
+        UI.toast(err.message || '發布失敗，請確認 RTDB 規則已發佈');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '發布 / 更新';
+      }
+    });
+
+    document.getElementById('btn-admin-ann-clear')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await Cloud.adminSaveAnnouncement(null);
+        SoundFX.playClick();
+        syncAdminForm();
+        UI.toast('已撤下全站公告');
+      } catch (err) {
+        UI.toast(err.message || '撤下失敗');
+        syncAdminStatus();
+      }
+    });
+
+    Cloud.subscribe((_p, _u, ready) => {
+      if (ready) {
+        authSettled = true;
+        setTimeout(maybeAutoPopup, 380);
+      }
+    });
+
+    Cloud.subscribeAnnouncement((ann) => {
+      current = ann;
+      renderBanner();
+      syncAdminStatus();
+      setTimeout(maybeAutoPopup, 220);
+    });
+  }
+
+  init();
+  return { openReader, syncAdminForm };
+})();
