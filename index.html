@@ -9,6 +9,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="./manifest.json" />
+  <script>
+    window.__pwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      window.__pwaPrompt = e;
+      window.dispatchEvent(new Event('pwa-prompt-ready'));
+    });
+  </script>
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" id="apple-touch-icon-link" href="./icon.png" />
   <title>消失圈圈叉叉 | Infinite Tic-Tac-Toe</title>
