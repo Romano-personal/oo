@@ -20,44 +20,89 @@ const QUICK_MATCH_WAIT_MS = 8000;
    1. PWA 註冊與自動更新（維持使用你的 icon.png）
    ================================================================= */
 const PWA = (() => {
-  let deferredPrompt = null;
+  let deferredPrompt = window.__pwaPrompt || null;
   const installBtn = document.getElementById('btn-install-pwa');
 
   function isStandalone() {
     return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
   }
 
+  function syncButton() {
+    if (!installBtn) return;
+    if (isStandalone()) {
+      installBtn.style.display = 'none';
+      return;
+    }
+    installBtn.style.display = 'flex';
+  }
+
   function init() {
-    if (isStandalone() && installBtn) installBtn.style.display = 'none';
+    syncButton();
 
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-          .then((reg) => { try { reg.update(); } catch (_) {} })
-          .catch(() => {});
-      });
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => { try { reg.update(); } catch (_) {} })
+        .catch(() => {});
     }
+
+    window.addEventListener('pwa-prompt-ready', () => {
+      deferredPrompt = window.__pwaPrompt;
+      syncButton();
+    });
 
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredPrompt = e;
-      if (installBtn) installBtn.style.display = 'flex';
+      window.__pwaPrompt = e;
+      syncButton();
     });
 
     window.addEventListener('appinstalled', () => {
       deferredPrompt = null;
+      window.__pwaPrompt = null;
       if (installBtn) installBtn.style.display = 'none';
-      UI.toast('已安裝至手機主畫面！');
+      UI.toast('已成功加入主畫面！');
     });
   }
 
   async function triggerInstall() {
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      deferredPrompt = null;
-      if (outcome === 'accepted') UI.toast('正在加入主畫面...');
-      return;
+    const promptEvt = deferredPrompt || window.__pwaPrompt;
+    if (promptEvt) {
+      try {
+        await promptEvt.prompt();
+        const { outcome } = await promptEvt.userChoice;
+        deferredPrompt = null;
+        window.__pwaPrompt = null;
+        syncButton();
+        if (outcome === 'accepted') {
+          UI.toast('正在加入主畫面...');
+        } else {
+          UI.toast('已取消，隨時可再點此加入主畫面');
+        }
+        return;
+      } catch (_) {
+        deferredPrompt = null;
+        window.__pwaPrompt = null;
+      }
+    }
+
+    // 瀏覽器不支援原生安裝彈窗（或已安裝）時才改跳對應引導
+    const ua = navigator.userAgent || '';
+    const isInApp = /Line\/|FBAN|FBAV|Instagram/i.test(ua);
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isFirefox = /Firefox|FxiOS/i.test(ua);
+    const tipEl = document.getElementById('pwa-modal-hint');
+
+    if (tipEl) {
+      if (isInApp) {
+        tipEl.innerHTML = '<li><strong>目前為 App 內建瀏覽器：</strong>請點選單選擇<strong>「以預設瀏覽器（Chrome / Safari）開啟」</strong>，再點下載鈕即可直接安裝。</li>';
+      } else if (isIOS) {
+        tipEl.innerHTML = '<li><strong>iPhone (Safari) 系統限制：</strong>Safari 不允許網頁直接彈出安裝視窗，請點下方<strong>「分享」</strong>圖示 → 選擇<strong>「加入主畫面」</strong>。</li>';
+      } else if (isFirefox) {
+        tipEl.innerHTML = '<li><strong>Firefox 瀏覽器：</strong>請點網址列旁的<strong>「⋮」</strong>選單 → 選擇<strong>「安裝」</strong>或<strong>「新增至主畫面」</strong>。</li>';
+      } else {
+        tipEl.innerHTML = '<li><strong>尚未觸發系統安裝視窗：</strong>如果你<strong>已經安裝過</strong>此 App，瀏覽器不會重複彈出；否則請重整一次，或點右上角<strong>「⋮」→「安裝應用程式 / 加到主畫面」</strong>。</li>';
+      }
     }
     UI.openModal('modal-pwa');
   }
