@@ -463,7 +463,46 @@ export const Cloud = (() => {
       });
     }, () => {});
   }
+/** 即時訂閱全站公告 */
+  async function subscribeAnnouncement(cb) {
+    const ctx = await ensureRTDB();
+    if (!ctx) return () => {};
+    const { rtdb, dbMod } = ctx;
+    const ref = dbMod.ref(rtdb, 'announcement');
+    return dbMod.onValue(ref, (snap) => {
+      cb(snap.val() || null);
+    }, () => {});
+  }
 
+  /** 管理員專屬：發布、更新或撤下全站公告 */
+  async function adminSaveAnnouncement(payload) {
+    if (!isAdmin()) throw new Error('沒有管理員權限');
+    const ctx = await ensureRTDB();
+    if (!ctx) throw new Error('尚未設定 Realtime Database');
+    const { rtdb, dbMod } = ctx;
+    const ref = dbMod.ref(rtdb, 'announcement');
+
+    if (!payload) {
+      await dbMod.remove(ref);
+      return null;
+    }
+
+    const title = String(payload.title || '').trim().slice(0, 40);
+    const body = String(payload.body || '').trim().slice(0, 500);
+    const tag = ['公告', '更新', '活動', '維護'].includes(payload.tag) ? payload.tag : '公告';
+    if (!title || !body) throw new Error('請填寫公告標題與內容');
+
+    const data = {
+      active: true,
+      tag,
+      title,
+      body,
+      popup: Boolean(payload.popup),
+      updatedAt: dbMod.serverTimestamp()
+    };
+    await dbMod.set(ref, data);
+    return data;
+  }
   return {
     init,
     ensureRTDB,
@@ -485,6 +524,8 @@ export const Cloud = (() => {
     adminFetchUsers,
     adminUpdateUser,
     trackVisit,
-    adminSubscribeTraffic
+    adminSubscribeTraffic,
+    subscribeAnnouncement,
+    adminSaveAnnouncement
   };
 })();
