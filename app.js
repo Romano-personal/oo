@@ -1,5 +1,7 @@
 /* =================================================================
-   主程式 v8：RTDB極速連線、重力旋轉、10種消失特效、6種連線動畫、新玩家推薦登入、即時流量監控
+   主程式 v10（最終完整版）：
+   RTDB 先同步再交易搶房、獨立排隊池秒配（含伺服器校時防誤殺）、
+   重力旋轉、10種獨立消失動畫、6種連線動畫、新玩家推薦登入、即時流量監控
    ================================================================= */
 import {
   SKINS, EFFECTS, WIN_FX, THEMES, FRAMES,
@@ -9,24 +11,10 @@ import { Cloud } from './cloud.js?v=7';
 
 const MODE_STORAGE_KEY = 'inf_ttt_color_mode_v4';
 const STREAK_KEY = 'inf_ttt_streak_v4';
-const CLIENT_ID_KEY = 'inf_ttt_client_id_v6';
 const WELCOME_KEY = 'inf_ttt_welcomed_v1';
 const BLITZ_MS = 6000;
 const BLIND_DELAY_MS = 1100;
 const QUICK_MATCH_WAIT_MS = 8000;
-
-function getClientId() {
-  try {
-    let id = sessionStorage.getItem(CLIENT_ID_KEY);
-    if (!id) {
-      id = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-      sessionStorage.setItem(CLIENT_ID_KEY, id);
-    }
-    return id;
-  } catch (_) {
-    return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-  }
-}
 
 /* =================================================================
    1. PWA 註冊與自動更新（維持使用你的 icon.png）
@@ -936,32 +924,57 @@ function handleTurnTimeout() {
 }
 
 /* =================================================================
-   7. Firebase Realtime Database 連線引擎（4G/5G 必通、0.3秒秒配、切背景不斷局）
+   7. Firebase Realtime Database 連線引擎 v3
+      - 先同步伺服器資料再執行 Transaction，徹底解決空快取找不到房號
+      - 獨立排隊池 queue/$cid + 伺服器校時（未校時不誤殺真人）+ 同毫秒破僵局
    ================================================================= */
 const Net = (() => {
-  const clientId = getClientId();
+  const clientId = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   let roomCode = '';
   let isHost = false;
   let roomUnsub = null;
   let connUnsub = null;
+  let queueUnsub = null;
+  let offsetUnsub = null;
+  let serverOffset = 0;
+  let offsetReady = false;
   let started = false;
   let lastRoomSnapshot = null;
   let lastEmoteTs = 0;
   let processedStepKey = '';
   let rematchAdvancingRound = 0;
+  let netOpId = 0;
 
   let qmActive = false;
   let qmMatched = false;
+  let qmJoining = false;
   let qmFallbackTimer = null;
 
+  function serverNow() {
+    return Date.now() + serverOffset;
+  }
+
+  function ensureOffsetSync(rtdb, dbMod) {
+    if (offsetUnsub) return;
+    try {
+      offsetUnsub = dbMod.onValue(dbMod.ref(rtdb, '.info/serverTimeOffset'), (snap) => {
+        const val = snap.val();
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          serverOffset = val;
+          offsetReady = true;
+        }
+      });
+    } catch (_) {}
+  }
+
   function myHandshakeInfo() {
-    const p = Cloud.getProfile();
+    const p = Cloud.getProfile() || {};
     const safeAv = isSafeAvatar(p.avatar) && p.avatar.length <= 45000 ? p.avatar : '';
     return {
-      name: p.name,
-      elo: p.elo,
-      skin: p.equippedSkin,
-      fx: p.equippedFx,
+      name: String(p.name || '玩家').slice(0, 12),
+      elo: Number.isFinite(Number(p.elo)) ? Number(p.elo) : 1000,
+      skin: p.equippedSkin || 'classic',
+      fx: p.equippedFx || 'vortex',
       winFx: p.equippedWinFx || 'laser',
       avatar: safeAv,
       frame: p.equippedFrame || 'none'
@@ -975,27 +988,80 @@ const Net = (() => {
     return out;
   }
 
-  async function clearQueueIfMine() {
-    const ctx = await Cloud.ensureRTDB();
-    if (!ctx) return;
-    const { rtdb, dbMod } = ctx;
-    try {
-      await dbMod.runTransaction(dbMod.ref(rtdb, 'queue/open'), (cur) => {
-        if (cur && cur.hostId === clientId) return null;
-        return cur;
+  function waitForRefSync(targetRef, dbMod, timeoutMs = 4500) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      let unsub = null;
+      const detach = () => {
+        if (unsub) { try { unsub(); } catch (_) {} unsub = null; }
+      };
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        detach();
+        reject(new Error('連線逾時，請檢查網路'));
+      }, timeoutMs);
+
+      unsub = dbMod.onValue(targetRef, (snap) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        queueMicrotask(() => resolve({ snap, detach }));
+      }, (err) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        queueMicrotask(() => { detach(); reject(err); });
       });
-    } catch (_) {}
+    });
+  }
+
+  async function claimRoomAsGuest(code, rtdb, dbMod) {
+    const rRef = dbMod.ref(rtdb, `rooms/${code}`);
+    let sync = null;
+    try {
+      sync = await waitForRefSync(rRef, dbMod, 4500);
+      const curData = sync.snap.val();
+      if (!curData) return { ok: false, reason: '找不到該房間，請確認房號' };
+      if (curData.status !== 'waiting') return { ok: false, reason: '該房間已滿人或已開局' };
+      if (curData.hostId === clientId) return { ok: false, reason: '不能加入自己建立的房間' };
+
+      let failReason = '';
+      const txRes = await dbMod.runTransaction(rRef, (cur) => {
+        if (!cur) { failReason = '房間已關閉'; return; }
+        if (cur.status !== 'waiting') { failReason = '該房間已被其他人加入'; return; }
+        if (cur.hostId === clientId) { failReason = '不能加入自己建立的房間'; return; }
+        return {
+          ...cur,
+          guestId: clientId,
+          guestOnline: true,
+          status: 'playing',
+          players: { ...(cur.players || {}), O: myHandshakeInfo() }
+        };
+      });
+
+      if (!txRes.committed) {
+        return { ok: false, reason: failReason || '加入房間失敗，請再試一次' };
+      }
+      return { ok: true };
+    } finally {
+      if (sync) sync.detach();
+    }
   }
 
   function detachListeners() {
     if (roomUnsub) { try { roomUnsub(); } catch (_) {} roomUnsub = null; }
     if (connUnsub) { try { connUnsub(); } catch (_) {} connUnsub = null; }
+    if (queueUnsub) { try { queueUnsub(); } catch (_) {} queueUnsub = null; }
   }
 
   async function cleanup() {
+    netOpId += 1;
+    const op = netOpId;
     clearTimeout(qmFallbackTimer);
     qmActive = false;
     qmMatched = false;
+    qmJoining = false;
     detachListeners();
 
     const codeToClean = roomCode;
@@ -1008,9 +1074,14 @@ const Net = (() => {
     rematchAdvancingRound = 0;
 
     const ctx = await Cloud.ensureRTDB();
-    if (!ctx) return;
+    if (!ctx) return op;
     const { rtdb, dbMod } = ctx;
-    await clearQueueIfMine();
+
+    try {
+      const qRef = dbMod.ref(rtdb, `queue/${clientId}`);
+      await dbMod.onDisconnect(qRef).cancel();
+      await dbMod.remove(qRef);
+    } catch (_) {}
 
     if (codeToClean) {
       const rRef = dbMod.ref(rtdb, `rooms/${codeToClean}`);
@@ -1025,6 +1096,7 @@ const Net = (() => {
         }
       } catch (_) {}
     }
+    return op;
   }
 
   function cancelQuickMatch() {
@@ -1032,16 +1104,21 @@ const Net = (() => {
   }
 
   async function measureLatency(rtdb, dbMod) {
+    const code = roomCode;
+    if (!code) return;
     const t0 = performance.now();
     try {
-      await dbMod.get(dbMod.ref(rtdb, '.info/serverTimeOffset'));
+      await dbMod.get(dbMod.ref(rtdb, `rooms/${code}/status`));
+      if (roomCode !== code) return;
       const ms = Math.max(8, Math.round(performance.now() - t0));
       UI.updatePing(ms);
     } catch (_) {}
   }
 
   function subscribeRoom(code, asHost, rtdb, dbMod) {
-    detachListeners();
+    if (roomUnsub) { try { roomUnsub(); } catch (_) {} roomUnsub = null; }
+    if (connUnsub) { try { connUnsub(); } catch (_) {} connUnsub = null; }
+
     roomCode = code;
     isHost = asHost;
     started = false;
@@ -1090,7 +1167,11 @@ const Net = (() => {
       qmMatched = true;
       qmActive = false;
       clearTimeout(qmFallbackTimer);
-      clearQueueIfMine();
+      if (queueUnsub) { try { queueUnsub(); } catch (_) {} queueUnsub = null; }
+
+      const myQRef = dbMod.ref(rtdb, `queue/${clientId}`);
+      dbMod.onDisconnect(myQRef).cancel().catch(() => {});
+      dbMod.remove(myQRef).catch(() => {});
 
       const rRef = dbMod.ref(rtdb, `rooms/${roomCode}`);
       const onlineField = isHost ? 'hostOnline' : 'guestOnline';
@@ -1180,10 +1261,10 @@ const Net = (() => {
 
   async function sendAction(step, payload) {
     if (!roomCode) return;
-    const ctx = await Cloud.ensureRTDB();
-    if (!ctx) return;
-    const { rtdb, dbMod } = ctx;
     processedStepKey = `${Game.roundNum}:${step}`;
+    const ctx = await Cloud.ensureRTDB();
+    if (!ctx || !roomCode) return;
+    const { rtdb, dbMod } = ctx;
     dbMod.set(dbMod.ref(rtdb, `rooms/${roomCode}/rounds/${Game.roundNum}/${step}`), {
       ...payload,
       ts: Date.now()
@@ -1193,7 +1274,7 @@ const Net = (() => {
   async function sendEmote(text) {
     if (!roomCode) return;
     const ctx = await Cloud.ensureRTDB();
-    if (!ctx) return;
+    if (!ctx || !roomCode) return;
     const { rtdb, dbMod } = ctx;
     dbMod.set(dbMod.ref(rtdb, `rooms/${roomCode}/emote`), {
       role: Game.myRole,
@@ -1205,7 +1286,7 @@ const Net = (() => {
   async function requestRematch() {
     if (!roomCode) return;
     const ctx = await Cloud.ensureRTDB();
-    if (!ctx) return;
+    if (!ctx || !roomCode) return;
     const { rtdb, dbMod } = ctx;
     await dbMod.set(dbMod.ref(rtdb, `rooms/${roomCode}/rematch/${Game.myRole}`), true).catch(() => {});
   }
@@ -1213,7 +1294,7 @@ const Net = (() => {
   async function requestRestart() {
     if (!roomCode) return;
     const ctx = await Cloud.ensureRTDB();
-    if (!ctx) return;
+    if (!ctx || !roomCode) return;
     const { rtdb, dbMod } = ctx;
     const nextR = Game.roundNum + 1;
     Game.roundNum = nextR;
@@ -1226,28 +1307,39 @@ const Net = (() => {
     UI.toast('已同步重新開局');
   }
 
+  /** 建立好友 4 碼房 */
   async function createRoom() {
     const ctx = await Cloud.ensureRTDB();
     if (!ctx) { UI.toast('請先於 cloud.js 填入 Firebase 金鑰'); return; }
     const { rtdb, dbMod } = ctx;
-    await cleanup();
+    ensureOffsetSync(rtdb, dbMod);
 
-    const code = genCode();
-    UI.showWaitStep(code, '正在建立雲端房間...');
-
+    const myOp = await cleanup();
     const rules = {
       blitz: document.getElementById('toggle-online-blitz').checked,
       blind: document.getElementById('toggle-online-blind').checked,
       gravity: document.getElementById('toggle-online-gravity').checked
     };
 
-    try {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (myOp !== netOpId) return;
+      const code = genCode();
+      UI.showWaitStep(code, '正在建立雲端房間...');
+
       const rRef = dbMod.ref(rtdb, `rooms/${code}`);
-      const txRes = await dbMod.runTransaction(rRef, (cur) => {
-        if (cur && cur.status === 'playing' && (Date.now() - (cur.createdAt || 0) < 3600000)) {
-          return;
-        }
-        return {
+      let sync = null;
+      try {
+        sync = await waitForRefSync(rRef, dbMod, 4500);
+        if (myOp !== netOpId) return;
+        const existing = sync.snap.val();
+        const age = serverNow() - (existing?.createdAt || 0);
+        const isOccupied = existing && (
+          (existing.status === 'playing' && age < 3600000) ||
+          (existing.status === 'waiting' && age < 600000)
+        );
+        if (isOccupied) continue;
+
+        await dbMod.set(rRef, {
           hostId: clientId,
           status: 'waiting',
           hostOnline: true,
@@ -1256,22 +1348,32 @@ const Net = (() => {
           players: { X: myHandshakeInfo() },
           roundNum: 1,
           rematch: { X: false, O: false },
-          createdAt: Date.now()
-        };
-      });
+          createdAt: dbMod.serverTimestamp()
+        });
 
-      if (!txRes.committed) {
-        createRoom();
+        if (myOp !== netOpId) {
+          dbMod.remove(rRef).catch(() => {});
+          return;
+        }
+        sync.detach();
+        sync = null;
+
+        UI.setWaitStatus('房間已就緒（4G/5G 皆可秒連），等待朋友加入...');
+        subscribeRoom(code, true, rtdb, dbMod);
         return;
+      } catch (err) {
+        console.warn('建立房間失敗:', err);
+        const denied = err?.code === 'PERMISSION_DENIED' || String(err?.message || '').includes('PERMISSION_DENIED');
+        UI.setWaitStatus(denied ? '資料庫權限被拒，請先發佈新版 RTDB 規則' : '建立失敗，請確認網路連線');
+        return;
+      } finally {
+        if (sync) sync.detach();
       }
-
-      UI.setWaitStatus('房間已就緒（4G/5G 皆可秒連），等待朋友加入...');
-      subscribeRoom(code, true, rtdb, dbMod);
-    } catch (_) {
-      UI.setWaitStatus('建立失敗，請確認已發佈 Realtime Database 規則');
     }
+    UI.setWaitStatus('建立失敗，請再試一次');
   }
 
+  /** 加入好友 4 碼房 */
   async function joinRoom(rawCode) {
     const clean = rawCode.trim().toUpperCase();
     if (clean.length !== 4) { UI.setJoinStatus('請輸入 4 碼房號'); return; }
@@ -1279,120 +1381,154 @@ const Net = (() => {
     const ctx = await Cloud.ensureRTDB();
     if (!ctx) { UI.toast('請先於 cloud.js 填入 Firebase 金鑰'); return; }
     const { rtdb, dbMod } = ctx;
-    await cleanup();
+    ensureOffsetSync(rtdb, dbMod);
 
+    const myOp = await cleanup();
     UI.setJoinStatus(`正在連入房間 ${clean}...`);
-    try {
-      const rRef = dbMod.ref(rtdb, `rooms/${clean}`);
-      let failReason = '';
-      const txRes = await dbMod.runTransaction(rRef, (cur) => {
-        if (!cur) { failReason = '找不到該房間，請確認房號'; return; }
-        if (cur.status !== 'waiting') { failReason = '該房間已滿人或已開局'; return; }
-        if (cur.hostId === clientId) { failReason = '不能加入自己建立的房間'; return; }
-        return {
-          ...cur,
-          guestId: clientId,
-          guestOnline: true,
-          status: 'playing',
-          players: { ...(cur.players || {}), O: myHandshakeInfo() }
-        };
-      });
 
-      if (!txRes.committed) {
-        UI.setJoinStatus(failReason || '無法加入該房間');
+    try {
+      const res = await claimRoomAsGuest(clean, rtdb, dbMod);
+      if (myOp !== netOpId) return;
+      if (!res.ok) {
+        UI.setJoinStatus(res.reason || '無法加入該房間');
         return;
       }
-
       subscribeRoom(clean, false, rtdb, dbMod);
-    } catch (_) {
-      UI.setJoinStatus('連線失敗，請確認網路與資料庫規則');
+    } catch (err) {
+      console.warn('加入房間失敗:', err);
+      const denied = err?.code === 'PERMISSION_DENIED' || String(err?.message || '').includes('PERMISSION_DENIED');
+      UI.setJoinStatus(denied ? '資料庫權限被拒，請先發佈新版 RTDB 規則' : '連線失敗，請確認網路狀態');
     }
   }
 
+  function extractFreshCandidates(queueObj, onlySmallerId = false) {
+    if (!queueObj || typeof queueObj !== 'object') return [];
+    const now = serverNow();
+    return Object.values(queueObj)
+      .filter(entry =>
+        entry &&
+        typeof entry.hostId === 'string' &&
+        typeof entry.roomCode === 'string' &&
+        entry.roomCode.length === 4 &&
+        entry.hostId !== clientId &&
+        (!onlySmallerId || entry.hostId < clientId) &&
+        (!offsetReady || !entry.ts || (now - entry.ts < 60000))
+      )
+      .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  }
+
+  async function tryJoinQueueCandidates(candidates, myOp, rtdb, dbMod) {
+    for (const cand of candidates) {
+      if (myOp !== netOpId || !qmActive || qmMatched || started) return false;
+      const res = await claimRoomAsGuest(cand.roomCode, rtdb, dbMod);
+      if (myOp !== netOpId || !qmActive || qmMatched || started) return false;
+
+      if (res.ok) {
+        dbMod.remove(dbMod.ref(rtdb, `queue/${cand.hostId}`)).catch(() => {});
+        if (roomCode && roomCode !== cand.roomCode && isHost && !started) {
+          const oldRoom = roomCode;
+          detachListeners();
+          const myQRef = dbMod.ref(rtdb, `queue/${clientId}`);
+          dbMod.onDisconnect(myQRef).cancel().catch(() => {});
+          dbMod.remove(myQRef).catch(() => {});
+          dbMod.onDisconnect(dbMod.ref(rtdb, `rooms/${oldRoom}`)).cancel().catch(() => {});
+          dbMod.remove(dbMod.ref(rtdb, `rooms/${oldRoom}`)).catch(() => {});
+        }
+        qmMatched = true;
+        qmActive = false;
+        clearTimeout(qmFallbackTimer);
+        if (queueUnsub) { try { queueUnsub(); } catch (_) {} queueUnsub = null; }
+        subscribeRoom(cand.roomCode, false, rtdb, dbMod);
+        return true;
+      } else {
+        dbMod.remove(dbMod.ref(rtdb, `queue/${cand.hostId}`)).catch(() => {});
+      }
+    }
+    return false;
+  }
+
+  /** 公開快速排位（獨立排隊池秒配，優先真人 8 秒，無縫擬真補位） */
   async function startQuickMatch() {
-    await cleanup();
+    const myOp = await cleanup();
     UI.openModal('modal-quickmatch');
     document.getElementById('qm-status').textContent = '優先搜尋在線真人對手中...';
     qmActive = true;
     qmMatched = false;
+    qmJoining = false;
 
     qmFallbackTimer = setTimeout(() => {
-      if (!qmActive || qmMatched) return;
+      if (myOp !== netOpId || !qmActive || qmMatched) return;
       launchQuickBotMatch();
     }, QUICK_MATCH_WAIT_MS);
 
     const ctx = await Cloud.ensureRTDB();
-    if (!ctx) return;
+    if (!ctx || myOp !== netOpId || !qmActive || qmMatched) return;
     const { rtdb, dbMod } = ctx;
+    ensureOffsetSync(rtdb, dbMod);
 
+    const queueRef = dbMod.ref(rtdb, 'queue');
+    let initSync = null;
     try {
-      await attemptAtomicMatch(rtdb, dbMod, 0);
-    } catch (_) {}
-  }
+      initSync = await waitForRefSync(queueRef, dbMod, 4000);
+      if (myOp !== netOpId || !qmActive || qmMatched) return;
+      const existing = extractFreshCandidates(initSync.snap.val(), false);
+      initSync.detach();
+      initSync = null;
 
-  async function attemptAtomicMatch(rtdb, dbMod, attempt) {
-    if (!qmActive || qmMatched || attempt > 2) return;
-
-    const myCode = genCode();
-    const myRoomRef = dbMod.ref(rtdb, `rooms/${myCode}`);
-    await dbMod.set(myRoomRef, {
-      hostId: clientId,
-      status: 'waiting',
-      hostOnline: true,
-      guestOnline: false,
-      rules: { blitz: true, blind: false, gravity: false },
-      players: { X: myHandshakeInfo() },
-      roundNum: 1,
-      rematch: { X: false, O: false },
-      createdAt: Date.now()
-    });
-
-    if (!qmActive || qmMatched) {
-      dbMod.remove(myRoomRef).catch(() => {});
-      return;
-    }
-
-    let claimedCode = null;
-    const queueRef = dbMod.ref(rtdb, 'queue/open');
-    const txRes = await dbMod.runTransaction(queueRef, (cur) => {
-      const fresh = cur && cur.roomCode && cur.hostId !== clientId && (Date.now() - (cur.ts || 0) < 20000);
-      if (fresh) {
-        claimedCode = cur.roomCode;
-        return null;
+      if (existing.length) {
+        const joined = await tryJoinQueueCandidates(existing, myOp, rtdb, dbMod);
+        if (joined || myOp !== netOpId || !qmActive || qmMatched) return;
       }
-      claimedCode = null;
-      return { hostId: clientId, roomCode: myCode, ts: Date.now() };
-    });
 
-    if (!qmActive || qmMatched) {
-      dbMod.remove(myRoomRef).catch(() => {});
-      clearQueueIfMine();
-      return;
-    }
+      const myCode = genCode();
+      const myRoomRef = dbMod.ref(rtdb, `rooms/${myCode}`);
+      const myQueueRef = dbMod.ref(rtdb, `queue/${clientId}`);
 
-    if (txRes.committed && claimedCode) {
-      dbMod.remove(myRoomRef).catch(() => {});
-      const targetRef = dbMod.ref(rtdb, `rooms/${claimedCode}`);
-      const joinTx = await dbMod.runTransaction(targetRef, (cur) => {
-        if (!cur || cur.status !== 'waiting' || cur.hostId === clientId) return;
-        return {
-          ...cur,
-          guestId: clientId,
-          guestOnline: true,
-          status: 'playing',
-          players: { ...(cur.players || {}), O: myHandshakeInfo() }
-        };
+      await dbMod.set(myRoomRef, {
+        hostId: clientId,
+        status: 'waiting',
+        hostOnline: true,
+        guestOnline: false,
+        rules: { blitz: true, blind: false, gravity: false },
+        players: { X: myHandshakeInfo() },
+        roundNum: 1,
+        rematch: { X: false, O: false },
+        createdAt: dbMod.serverTimestamp()
       });
 
-      if (joinTx.committed) {
-        subscribeRoom(claimedCode, false, rtdb, dbMod);
-      } else {
-        await attemptAtomicMatch(rtdb, dbMod, attempt + 1);
+      if (myOp !== netOpId || !qmActive || qmMatched) {
+        dbMod.remove(myRoomRef).catch(() => {});
+        return;
       }
-      return;
-    }
 
-    subscribeRoom(myCode, true, rtdb, dbMod);
+      subscribeRoom(myCode, true, rtdb, dbMod);
+      dbMod.onDisconnect(myQueueRef).remove().catch(() => {});
+      await dbMod.set(myQueueRef, {
+        hostId: clientId,
+        roomCode: myCode,
+        ts: dbMod.serverTimestamp()
+      });
+
+      queueUnsub = dbMod.onValue(queueRef, async (snap) => {
+        if (myOp !== netOpId || !qmActive || qmMatched || started || qmJoining) return;
+        const peers = extractFreshCandidates(snap.val(), true);
+        if (!peers.length) return;
+        qmJoining = true;
+        try {
+          await tryJoinQueueCandidates(peers, myOp, rtdb, dbMod);
+        } finally {
+          qmJoining = false;
+        }
+      });
+    } catch (err) {
+      console.warn('快速配對連線異常:', err);
+      const denied = err?.code === 'PERMISSION_DENIED' || String(err?.message || '').includes('PERMISSION_DENIED');
+      if (denied) {
+        document.getElementById('qm-status').textContent = '請先發佈新版 RTDB 規則（將自動改配電腦）';
+      }
+    } finally {
+      if (initSync) initSync.detach();
+    }
   }
 
   function launchQuickBotMatch() {
@@ -1663,7 +1799,6 @@ const UI = (() => {
     for (let i = 0; i < 3; i++) bars[i].classList.toggle(cls, i < count);
   }
 
-  /** 6 種勝利連線動畫（已修正水平／垂直漸層渲染） */
   function drawWinLine(line, winner) {
     if (!line) return;
     const wrapRect = boardWrap.getBoundingClientRect();
@@ -2796,11 +2931,9 @@ document.getElementById('btn-sound').addEventListener('click', () => SoundFX.tog
 document.getElementById('btn-rules').addEventListener('click', () => { SoundFX.playClick(); UI.openModal('modal-rules'); });
 document.getElementById('btn-close-rules').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-rules'); });
 
-// 重力旋轉按鈕
 document.getElementById('btn-rotate-ccw').addEventListener('click', () => handleRotateClick('ccw'));
 document.getElementById('btn-rotate-cw').addEventListener('click', () => handleRotateClick('cw'));
 
-// 外觀與特效工作室（5 分頁＋消失/連線即時預覽）
 function openStyleStudio(tab = 'skins') {
   SoundFX.playClick();
   UI.renderStyleModal(tab);
@@ -2863,12 +2996,10 @@ document.getElementById('style-grid').addEventListener('click', async (e) => {
   }
 });
 
-// 全球排行榜
 document.getElementById('btn-leaderboard').addEventListener('click', () => { SoundFX.playClick(); UI.loadLeaderboard(true); });
 document.getElementById('lb-load-more').addEventListener('click', () => { SoundFX.playClick(); UI.loadLeaderboard(false); });
 document.getElementById('btn-close-lb').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-leaderboard'); });
 
-// 玩家檔案、大頭照、UID 複製與管理員入口
 document.getElementById('profile-bar').addEventListener('click', () => { SoundFX.playClick(); UI.renderAccountModal(); UI.openModal('modal-account'); });
 document.getElementById('btn-close-acc').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-account'); });
 document.getElementById('btn-copy-uid').addEventListener('click', () => {
@@ -2877,7 +3008,6 @@ document.getElementById('btn-copy-uid').addEventListener('click', () => {
 });
 document.getElementById('btn-open-admin').addEventListener('click', () => { SoundFX.playClick(); UI.openAdminModal(); });
 
-// 管理員積分後台與即時流量操作
 document.getElementById('btn-close-admin').addEventListener('click', () => { SoundFX.playClick(); UI.closeAdminModal(); });
 document.getElementById('btn-admin-refresh').addEventListener('click', () => { SoundFX.playClick(); UI.openAdminModal(); });
 document.getElementById('admin-search').addEventListener('input', (e) => UI.renderAdminList(e.target.value));
@@ -2956,7 +3086,6 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
   UI.toast('已登出雲端帳號');
 });
 
-// 大廳模式按鈕
 document.getElementById('btn-quick-match').addEventListener('click', () => { SoundFX.playClick(); Net.startQuickMatch(); });
 document.getElementById('btn-cancel-qm').addEventListener('click', () => { SoundFX.playClick(); Net.cancelQuickMatch(); UI.closeModal('modal-quickmatch'); });
 
@@ -3002,7 +3131,6 @@ document.getElementById('net-room-pill').addEventListener('click', () => {
 document.getElementById('btn-close-online').addEventListener('click', () => { SoundFX.playClick(); Net.cleanup(); UI.closeModal('modal-online'); });
 document.getElementById('btn-reconnect').addEventListener('click', () => { SoundFX.playClick(); Net.reconnect(); });
 
-// 局內互動短語氣泡
 document.getElementById('emote-bar').addEventListener('click', (e) => {
   const btn = e.target.closest('.emote-chip');
   if (!btn) return;
@@ -3025,7 +3153,6 @@ document.getElementById('emote-bar').addEventListener('click', (e) => {
   }
 });
 
-// 對戰內與結算操作
 document.getElementById('btn-restart').addEventListener('click', () => {
   SoundFX.playClick();
   if (Game.mode === 'online') {
@@ -3069,8 +3196,7 @@ document.getElementById('btn-play-again').addEventListener('click', (e) => {
   }
 });
 
-// 網址 ?room=XXXX 自動配對
-window.addEventListener('DOMContentLoaded', () => {
+function checkInviteLink() {
   const code = new URLSearchParams(location.search).get('room');
   if (code && /^[A-Za-z0-9]{4}$/.test(code.trim())) {
     const clean = code.trim().toUpperCase();
@@ -3080,4 +3206,9 @@ window.addEventListener('DOMContentLoaded', () => {
     UI.openModal('modal-online');
     Net.joinRoom(clean);
   }
-});
+}
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', checkInviteLink);
+} else {
+  checkInviteLink();
+}
