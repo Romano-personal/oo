@@ -2031,3 +2031,7 @@ html[data-mode="dark"] .cell.vanish-warn.warn-o {
   max-height: 38vh;
   overflow-y: auto;
 }
+/* 讓公告條緊跟在個人檔案卡下方 */
+.ann-banner {
+  margin: 8px 0 0;
+}
