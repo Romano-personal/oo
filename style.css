@@ -2018,3 +2018,16 @@ html[data-mode="dark"] .cell.vanish-warn.warn-o {
   border-color: rgba(239, 68, 68, 0.35) !important;
 }
 .ann-btn-danger:disabled { opacity: 0.4; cursor: not-allowed; }
+/* 修正管理員公告摺疊區與大廳公告條在 Flex 容器中被壓扁 */
+.ann-banner,
+.admin-traffic,
+.admin-ann-box {
+  flex-shrink: 0;
+}
+.admin-ann-summary {
+  min-height: 40px;
+}
+.admin-ann-box[open] .admin-ann-body {
+  max-height: 38vh;
+  overflow-y: auto;
+}
