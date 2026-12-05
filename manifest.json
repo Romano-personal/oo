@@ -1,7 +1,8 @@
 {
-  "name": "消失圈圈叉叉 | Infinite Tic-Tac-Toe",
-  "short_name": "Limit 3",
-  "description": "最多三子、下四消一的極速記憶對戰棋遊",
+  "id": "./",
+  "name": "消失圈圈叉叉",
+  "short_name": "消失井字棋",
+  "description": "最多三子、下四消一、重力旋轉 3x3 井字棋對戰",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -11,9 +12,15 @@
   "icons": [
     {
       "src": "./icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
