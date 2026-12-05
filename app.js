@@ -2970,6 +2970,24 @@ document.getElementById('btn-welcome-guest')?.addEventListener('click', () => {
 });
 
 document.getElementById('btn-install-pwa').addEventListener('click', () => { SoundFX.playClick(); PWA.triggerInstall(); });
+document.getElementById('btn-share-game')?.addEventListener('click', async () => {
+  SoundFX.playClick();
+  const shareData = {
+    title: '消失圈圈叉叉',
+    text: '來玩「消失圈圈叉叉」！最多三子、下四消一，還有重力旋轉模式，敢不敢來單挑？',
+    url: `${location.origin}${location.pathname}`
+  };
+
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData);
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return; // 使用者手動關閉分享選單時不彈提示
+    }
+  }
+  copyText(`${shareData.text}\n${shareData.url}`, '已複製遊戲分享連結！');
+});
 document.getElementById('btn-close-pwa').addEventListener('click', () => { SoundFX.playClick(); UI.closeModal('modal-pwa'); });
 document.getElementById('btn-theme-mode').addEventListener('click', () => { SoundFX.playClick(); ThemeMode.toggle(); });
 document.getElementById('btn-sound').addEventListener('click', () => SoundFX.toggle());
