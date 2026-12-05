@@ -139,6 +139,12 @@
       </button>
 
       <section class="hero-stage">
+        <button class="ann-banner" id="ann-banner" type="button" aria-label="查看最新公告">
+        <span class="ann-tag" id="ann-banner-tag">公告</span>
+        <span class="ann-banner-title" id="ann-banner-title"></span>
+        <span class="ann-unread-dot" id="ann-unread-dot"></span>
+        <svg class="ann-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
         <button class="hero-preview" id="hero-preview" type="button" title="點擊更換外觀與特效" aria-label="更換外觀與特效">
           <span class="preview-tile" id="preview-x"></span>
           <span class="preview-tile" id="preview-o"></span>
@@ -560,6 +566,37 @@
         <span class="admin-pill" id="admin-count">0 位玩家</span>
       </div>
       <div class="admin-traffic" id="admin-traffic"></div>
+      <details class="admin-ann-box" id="admin-ann-details">
+        <summary class="admin-ann-summary">
+          <div class="admin-ann-sum-left">
+            <span>全站公告管理</span>
+            <span class="admin-ann-status" id="admin-ann-status">未發布</span>
+          </div>
+          <svg class="admin-ann-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="admin-ann-body">
+          <div class="ann-tag-picker" id="admin-ann-tags">
+            <button type="button" class="ann-pick-btn active" data-tag="公告">公告</button>
+            <button type="button" class="ann-pick-btn" data-tag="更新">更新</button>
+            <button type="button" class="ann-pick-btn" data-tag="活動">活動</button>
+            <button type="button" class="ann-pick-btn" data-tag="維護">維護</button>
+          </div>
+          <input type="text" id="admin-ann-title" class="admin-ann-input" maxlength="40" placeholder="公告標題（例如：重力模式正式上線！）" />
+          <textarea id="admin-ann-content" class="admin-ann-textarea" rows="3" maxlength="500" placeholder="輸入公告內容，支援換行..."></textarea>
+          <label class="ann-switch-row">
+            <div>
+              <div class="ann-switch-title">強制彈窗通知未讀玩家</div>
+              <div class="ann-switch-sub">關閉＝僅顯示大廳置頂條；開啟＝進站自動彈窗一次</div>
+            </div>
+            <input type="checkbox" id="admin-ann-popup" class="ann-switch-input" />
+            <span class="ann-switch-track"></span>
+          </label>
+          <div class="admin-ann-actions">
+            <button class="btn btn-sm ann-btn-danger" id="btn-admin-ann-clear" type="button">撤下公告</button>
+            <button class="btn btn-sm btn-primary" id="btn-admin-ann-save" type="button">發布 / 更新</button>
+          </div>
+        </div>
+      </details>
       <div class="field-row mb-10">
         <input type="text" id="admin-search" class="text-input" placeholder="搜尋玩家暱稱或 UID..." />
         <button class="btn btn-sm" id="btn-admin-refresh" type="button">重整</button>
@@ -602,5 +639,17 @@
     </div>
   </div>
   <script type="module" src="./app.js?v=7"></script>
+  <!-- 彈窗：全站公告內容 -->
+  <div class="modal-backdrop" id="modal-announcement">
+    <div class="modal-box">
+      <div class="ann-modal-head">
+        <span class="ann-tag" id="ann-modal-tag">公告</span>
+        <span class="ann-modal-time" id="ann-modal-time"></span>
+      </div>
+      <div class="ann-modal-title" id="ann-modal-title"></div>
+      <div class="ann-modal-content" id="ann-modal-body"></div>
+      <button class="btn btn-primary full mt-14" id="btn-close-ann" type="button">我知道了</button>
+    </div>
+  </div>
 </body>
 </html>
